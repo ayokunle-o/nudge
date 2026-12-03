@@ -1152,6 +1152,8 @@ let timerInt;
 let meterInt;
 const BARS = 29;
 const fmt = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
+// The clock is set digit by digit in fixed-width boxes, so it doesn't shift as the numbers change.
+const setClock = (ms) => { $('#rec-time').innerHTML = fmt(ms).split('').map((c) => `<span class="${c === ':' ? 'c' : 'd'}">${c}</span>`).join(''); $('#rec-time').setAttribute('aria-label', fmt(ms)); };
 
 function startMeter() {
   const m = $('#meter');
@@ -1193,7 +1195,7 @@ function showRecording() {
   clearInterval(timerInt);
   const tick = () => {
     const ms = sessionMs();
-    $('#rec-time').textContent = fmt(ms);
+    setClock(ms);
     if (ms >= MAX_MS) finishCapture();
   };
   tick(); timerInt = setInterval(tick, 250);
@@ -1205,7 +1207,7 @@ function showPaused(reason) {
   clearInterval(timerInt);
   stopMeter();
   setRec('paused', 'Paused', reason || 'Paused when you left the app. Nothing has been sent. Carry on where you stopped, or finish now.');
-  $('#rec-time').textContent = fmt(sessionMs());
+  setClock(sessionMs());
   setTimeout(() => $('#rec-resume').focus(), 50);
 }
 

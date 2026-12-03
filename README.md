@@ -11,9 +11,9 @@ exact reminders for anything you gave a time.
 
 ## Where things are
 - `src/` — the app: `index.html` (markup and icons), `styles.css` (design tokens and components; the point of view is at the top), `app.js` (logic).
-- `src/fonts/` — Bricolage Grotesque (variable, OFL licence), bundled so it works offline.
+- `src/fonts/` — Nunito (variable, OFL licence), bundled so it works offline.
 - `android-res/` — launcher icon, notification icon, launch screen and permissions, applied to the generated Android project by `apply.sh`.
-- `brand/` — logo, mark and app icon files.
+- `brand/` — wordmark (ink, paper, yellow), mark and app icon files.
 
 ## Run it in a browser
 `npm install`, then `npm run preview` and open `www-test/index.html` through any local server
