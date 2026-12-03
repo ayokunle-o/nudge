@@ -147,7 +147,7 @@ svg.i.lg { width: 30px; height: 30px; stroke-width: 2; }
 /* ---------- Logo ---------- */
 /* The wordmark is an SVG (symbol #wordmark); the n on its own (#logo) is the icon. */
 .logo { display: inline-flex; color: var(--text); }
-.logo svg { height: 30px; width: auto; aspect-ratio: 338.5 / 133.0; }
+.logo svg { height: 30px; width: auto; aspect-ratio: 344.6 / 129.5; }
 
 /* ---------- Components ---------- */
 
