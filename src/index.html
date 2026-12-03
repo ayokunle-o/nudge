@@ -2,156 +2,242 @@
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="color-scheme" content="light dark" />
+<meta name="theme-color" content="#f5f2eb" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#12110e" media="(prefers-color-scheme: dark)" />
 <title>Nudge</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="preload" href="fonts/bricolage-latin.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<div class="app">
+
+<!-- Icons. 24px grid, 1.8 stroke, round joins. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="26 24 56 62"><path d="M34 78V52a20 20 0 0 1 40 0v6" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round"/><circle cx="74" cy="76" r="6.5" fill="currentColor"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V5.5h16V7M12 5.5V19M9 19h6"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3.5" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5h4l10-10a2.8 2.8 0 0 0-4-4l-10 10z"/><path d="M13 7l4 4"/></symbol>
+  <symbol id="i-later" viewBox="0 0 24 24"><path d="M4 12h12M11.5 7l5 5-5 5M20 5v14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5M12 16.2v.3"/></symbol>
+  <symbol id="i-offline" viewBox="0 0 24 24"><path d="M3.5 9a13 13 0 0 1 4.3-2.7M11 5.5a13 13 0 0 1 9.5 3.5M6.5 12.5a8 8 0 0 1 3.2-1.8M14.5 10.8a8 8 0 0 1 3 1.7M9.8 15.8a3.5 3.5 0 0 1 4.4 0M12 19.5v.01M4 4l16 16"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M11 12l8-8M16 7l2.5 2.5M14 9l1.5 1.5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H5z"/><path d="M10 20.5h4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4v13h-11z"/><path d="M13.5 3.5v4h4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 5H5.5v13.5H19V14M14 4.5h5.5V10M19.5 4.5L11 13"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V8h-3.5"/></symbol>
+</svg>
+
+<!-- Home -->
+<div class="app" id="home">
   <header class="top">
-    <div>
-      <p class="eyebrow" id="today-label"></p>
-      <h1>Nudge</h1>
+    <span class="logo" aria-label="Nudge" role="img"><svg class="logo-mark" aria-hidden="true"><use href="#logo"/></svg><span class="logo-word" aria-hidden="true">nudge</span></span>
+    <div class="top-right">
+      <span class="status-pill" id="offline-pill" hidden><span class="dot"></span>Offline</span>
+      <button class="icon-btn" id="open-settings" aria-label="Settings"><svg class="i"><use href="#i-settings"/></svg></button>
     </div>
-    <button class="icon-btn" id="open-settings" aria-label="Settings">
-      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
-    </button>
   </header>
 
-  <div class="banner" id="setup-banner" hidden>
-    <p>Add your Gemini key once so Nudge can understand what you say.</p>
-    <button class="text-btn" id="banner-settings">Add key</button>
-  </div>
-
+  <section class="hero" id="hero" aria-live="polite"></section>
+  <div id="notices"></div>
   <main id="list"></main>
 </div>
 
-<!-- Bottom capture bar -->
-<nav class="dock">
-  <button class="icon-btn ghost" id="type-btn" aria-label="Type instead">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
-  </button>
-  <button class="mic" id="mic-btn" aria-label="Tap to talk">
-    <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
-  </button>
-  <span class="dock-spacer"></span>
+<!-- Capture dock -->
+<nav class="dock" id="dock" aria-label="Capture">
+  <div class="dock-inner">
+    <button class="type-btn" id="type-btn"><svg class="i sm"><use href="#i-type"/></svg>Type</button>
+    <button class="mic" id="mic-btn" aria-label="Record a note"><svg class="i lg"><use href="#i-mic"/></svg></button>
+    <span class="mic-hint" id="mic-hint" aria-hidden="true"></span>
+  </div>
 </nav>
 
-<!-- Recording overlay -->
-<section class="overlay" id="rec" hidden>
-  <div class="rec-body">
-    <p class="eyebrow" id="rec-state">Listening</p>
-    <p class="rec-time" id="rec-time">0:00</p>
-    <p class="rec-hint" id="rec-hint">Talk it through. Who, what, and when if it matters.</p>
-    <button class="mic big recording only-live" id="rec-stop" aria-label="Finish">
-      <span class="pulse"></span>
-      <svg viewBox="0 0 24 24" width="30" height="30" fill="currentColor"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
-    </button>
-    <button class="mic big only-paused" id="rec-resume" aria-label="Carry on recording">
-      <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/></svg>
-    </button>
-    <p class="rec-label only-paused">Tap to carry on talking</p>
-    <span class="spinner big only-busy" aria-hidden="true"></span>
-    <button class="text-btn only-importing" id="rec-busy-cancel">Cancel</button>
+<!-- Recording -->
+<section class="rec" id="rec" role="dialog" aria-modal="true" aria-labelledby="rec-state" hidden>
+  <div class="rec-top">
+    <span class="rec-state" id="rec-state-wrap"><span class="live" aria-hidden="true"></span><span id="rec-state">Listening</span></span>
+    <button class="btn btn-ghost sm only-live" id="rec-cancel-top">Discard</button>
+  </div>
+  <div class="rec-mid">
+    <p class="t-time" id="rec-time" aria-live="off">0:00</p>
+    <div class="meter" id="meter" aria-hidden="true"></div>
+    <span class="spinner lg only-busy" aria-hidden="true"></span>
+    <p class="rec-hint t-body" id="rec-hint">Talk it through. Who, what, and when if it matters.</p>
+  </div>
+  <div class="rec-controls">
+    <button class="mic only-live" id="rec-stop" aria-label="Finish and sort"><span class="ring" aria-hidden="true"></span><svg class="i lg"><use href="#i-stop"/></svg></button>
+    <button class="mic only-paused" id="rec-resume" aria-label="Carry on recording"><svg class="i lg"><use href="#i-mic"/></svg></button>
+    <p class="t-small faint only-live" id="rec-tap">Tap to finish</p>
     <div class="rec-actions">
-      <button class="text-btn" id="rec-cancel">Discard</button>
-      <button class="primary only-paused" id="rec-finish">Finish &amp; sort</button>
+      <button class="btn btn-ghost only-paused" id="rec-cancel">Discard</button>
+      <button class="btn btn-primary only-paused" id="rec-finish">Finish and sort</button>
     </div>
+    <button class="btn btn-secondary only-importing" id="rec-busy-cancel">Stop importing</button>
   </div>
 </section>
 
-<!-- Type sheet -->
-<section class="sheet" id="type-sheet" hidden>
-  <div class="sheet-card">
-    <h2>Type it instead</h2>
-    <textarea id="type-input" rows="5" placeholder="e.g. She has an interview tomorrow at 10, ask how it went. Also buy her favourite chin chin on Friday."></textarea>
-    <div class="row-end">
-      <button class="text-btn" data-close>Cancel</button>
-      <button class="primary" id="type-send">Add</button>
-    </div>
+<!-- Type a note -->
+<dialog class="sheet" id="type-sheet" aria-labelledby="type-title">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="t-h2" id="type-title">Type a note</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="sheet-body">
+    <label class="field"><span class="sr-only">Your note</span>
+      <textarea class="input" id="type-input" rows="5" placeholder="Ama has an interview tomorrow at 10. Ask how it went. Pick up the dry cleaning on Friday."></textarea>
+    </label>
+    <p class="t-small faint">Write it the way you'd say it. Nudge pulls out the things to remember.</p>
   </div>
-</section>
+  <div class="sheet-foot"><span class="spacer"></span><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="type-send">Add</button></div>
+</dialog>
 
-<!-- Item actions sheet -->
-<section class="sheet" id="item-sheet" hidden>
-  <div class="sheet-card">
+<!-- One note -->
+<dialog class="sheet" id="item-sheet" aria-labelledby="item-title">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="t-h2" id="item-title">Edit note</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="sheet-body">
+    <label class="field"><span>Note</span><textarea class="input" id="item-edit" rows="3"></textarea></label>
+    <div class="two">
+      <label class="field"><span>Start nudging</span><input class="input" type="date" id="item-date" /></label>
+      <label class="field"><span>Remind me at</span><input class="input" type="datetime-local" id="item-at" /></label>
+    </div>
+    <div class="quick"><button class="btn btn-secondary sm" id="item-tomorrow">Move to tomorrow</button><button class="btn btn-ghost sm" id="item-clear-time">Clear the time</button></div>
     <div id="item-history"></div>
-    <textarea id="item-edit" rows="3"></textarea>
-    <label class="field"><span>Start nudging on</span><input type="date" id="item-date" /></label>
-    <label class="field"><span>Exact reminder (optional)</span><input type="datetime-local" id="item-at" /></label>
-    <div class="row-split">
-      <button class="text-btn danger" id="item-delete">Delete</button>
-      <div class="row-end">
-        <button class="text-btn" id="item-tomorrow">Tomorrow</button>
-        <button class="primary" id="item-save">Save</button>
-      </div>
-    </div>
   </div>
-</section>
-
-<!-- Settings sheet -->
-<section class="sheet" id="settings" hidden>
-  <div class="sheet-card">
-    <h2>Settings</h2>
-    <label class="field"><span>Gemini API key</span><input type="password" id="set-key" autocomplete="off" placeholder="Paste key from aistudio.google.com" /></label>
-    <div class="times">
-      <label class="field"><span>Morning</span><input type="time" id="set-t0" /></label>
-      <label class="field"><span>Afternoon</span><input type="time" id="set-t1" /></label>
-      <label class="field"><span>Night</span><input type="time" id="set-t2" /></label>
-    </div>
-    <label class="field"><span>Model</span><input type="text" id="set-model" autocomplete="off" /></label>
-    <div class="backup-box">
-      <h3>Calendar</h3>
-      <p class="context" id="cal-status"></p>
-      <div class="row-end">
-        <button class="text-btn danger" id="cal-disconnect" hidden>Disconnect</button>
-        <button class="text-btn" id="cal-change" hidden>Change calendars</button>
-        <button class="text-btn" id="cal-connect">Connect calendar</button>
-      </div>
-    </div>
-    <div class="backup-box">
-      <h3>Backup</h3>
-      <p class="context" id="backup-status"></p>
-      <div class="row-end wrap">
-        <button class="text-btn" id="set-shots">Import screenshots</button>
-        <button class="text-btn" id="set-restore">Restore from file</button>
-        <button class="text-btn" id="set-backup">Save a copy now</button>
-      </div>
-    </div>
-    <div class="stack">
-      <button class="secondary" id="set-exact">Allow on-time alerts</button>
-      <button class="secondary" id="set-test">Send a test notification</button>
-    </div>
-    <div class="row-end">
-      <button class="text-btn" data-close>Close</button>
-      <button class="primary" id="set-save">Save</button>
-    </div>
-  </div>
-</section>
+  <div class="sheet-foot"><button class="btn btn-danger" id="item-delete">Delete</button><span class="spacer"></span><button class="btn btn-primary" id="item-save">Save</button></div>
+</dialog>
 
 <!-- Calendar picker -->
-<section class="sheet" id="cal-sheet" hidden>
-  <div class="sheet-card">
-    <h2>Choose calendars</h2>
-    <div class="cal-pick">
-      <h3>Add timed items to</h3>
-      <div id="cal-write-list"></div>
+<dialog class="sheet" id="cal-sheet" aria-labelledby="cal-title">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="t-h2" id="cal-title">Choose calendars</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="sheet-body">
+    <fieldset class="cal-pick" style="border:0;padding:0;margin:0"><legend class="sr-only">Add timed notes to</legend><h3 aria-hidden="true">Add timed notes to</h3><div id="cal-write-list"></div></fieldset>
+    <fieldset class="cal-pick" style="border:0;padding:0;margin:0"><legend class="sr-only">Show events from</legend><h3 aria-hidden="true">Show events from</h3><div id="cal-read-list"></div></fieldset>
+  </div>
+  <div class="sheet-foot"><span class="spacer"></span><button class="btn btn-ghost" data-close>Cancel</button><button class="btn btn-primary" id="cal-save">Save</button></div>
+</dialog>
+
+<!-- Microphone blocked -->
+<dialog class="sheet" id="mic-sheet" aria-labelledby="mic-title">
+  <div class="sheet-grip" aria-hidden="true"></div>
+  <div class="sheet-head"><h2 class="t-h2" id="mic-title">Nudge can't hear you</h2><button class="icon-btn" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="sheet-body">
+    <p class="sheet-lede">The microphone is switched off for Nudge. To turn it on: Android Settings → Apps → Nudge → Permissions → Microphone → Allow.</p>
+    <p class="t-small faint">Until then you can type notes instead.</p>
+  </div>
+  <div class="sheet-foot"><span class="spacer"></span><button class="btn btn-ghost" id="mic-type">Type instead</button><button class="btn btn-primary" id="mic-retry">Try again</button></div>
+</dialog>
+
+<!-- Settings -->
+<section class="page" id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <div class="page-inner">
+    <div class="page-head"><button class="icon-btn" id="settings-back" aria-label="Back"><svg class="i"><use href="#i-back"/></svg></button></div>
+    <h1 class="t-display page-title" id="settings-title">Settings</h1>
+
+    <div class="section">
+      <h2>Gemini</h2>
+      <div class="panel">
+        <label class="field" id="key-field"><span>Your API key</span>
+          <div class="input-row"><input class="input" type="password" id="set-key" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button class="btn btn-secondary" id="key-show" aria-label="Show key" style="height:auto">Show</button></div>
+          <span class="hint" id="key-hint">Free from Google AI Studio. It stays on this phone and only goes to Google.</span>
+        </label>
+        <div class="btn-row"><a class="btn btn-secondary sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-out"/></svg>Get a key</a><button class="btn btn-ghost sm" id="key-test">Check key</button></div>
+        <label class="field"><span>Model</span><input class="input" type="text" id="set-model" autocomplete="off" spellcheck="false" /><span class="hint">Leave as is unless a model stops working.</span></label>
+      </div>
     </div>
-    <div class="cal-pick">
-      <h3>Show events from</h3>
-      <div id="cal-read-list"></div>
+
+    <div class="section">
+      <h2>Check-ins</h2>
+      <div class="panel">
+        <p class="t-small">Three times a day Nudge shows you what's still open. Notes with a set time also get their own alert.</p>
+        <div class="times">
+          <label class="field"><span>Morning</span><input class="input" type="time" id="set-t0" /></label>
+          <label class="field"><span>Afternoon</span><input class="input" type="time" id="set-t1" /></label>
+          <label class="field"><span>Night</span><input class="input" type="time" id="set-t2" /></label>
+        </div>
+        <div class="row"><div class="row-text"><p class="t-title">Notifications</p><p class="t-small" id="notif-text">Checking…</p></div><span class="state" id="notif-state"></span></div>
+        <div class="btn-row"><button class="btn btn-secondary sm" id="set-notif">Allow notifications</button><button class="btn btn-secondary sm" id="set-exact">Allow on-time alerts</button><button class="btn btn-ghost sm" id="set-test">Send a test</button></div>
+      </div>
     </div>
-    <div class="row-end">
-      <button class="text-btn" data-close>Cancel</button>
-      <button class="primary" id="cal-save">Save</button>
+
+    <div class="section">
+      <h2>Calendar</h2>
+      <div class="panel">
+        <div class="row"><div class="row-text"><p class="t-title" id="cal-head">Not connected</p></div><span class="state" id="cal-state"></span></div>
+        <p class="t-small" id="cal-status"></p>
+        <div class="btn-row"><button class="btn btn-secondary sm" id="cal-connect">Connect calendar</button><button class="btn btn-secondary sm" id="cal-change" hidden>Change calendars</button><button class="btn btn-danger sm" id="cal-disconnect" hidden>Disconnect</button></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Backup</h2>
+      <div class="panel">
+        <p class="t-small" id="backup-status"></p>
+        <div class="btn-row"><button class="btn btn-secondary sm" id="set-backup"><svg class="i sm"><use href="#i-file"/></svg>Save a copy</button><button class="btn btn-secondary sm" id="set-restore">Restore from file</button><button class="btn btn-ghost sm" id="set-shots"><svg class="i sm"><use href="#i-image"/></svg>Import screenshots</button></div>
+      </div>
+    </div>
+
+    <div class="about">
+      <span class="logo"><svg class="logo-mark" aria-hidden="true"><use href="#logo"/></svg><span class="logo-word">nudge</span></span>
+      <p id="about-version">Everything stays on this phone.</p>
+      <p>Made by <a href="https://ayokunleoriolowo.com" target="_blank" rel="noopener">Ayokunle Oriolowo</a> · <a href="mailto:hello@ayokunleoriolowo.com">hello@ayokunleoriolowo.com</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- First run -->
+<section class="onboard" id="onboard" role="dialog" aria-modal="true" aria-labelledby="ob-title" hidden>
+  <div class="onboard-inner">
+    <div class="onboard-top"><div class="steps" id="ob-steps" aria-hidden="true"><i></i><i></i><i></i></div><button class="btn btn-ghost sm" id="ob-skip">Set up later</button></div>
+
+    <div class="step" data-step="0">
+      <svg class="step-art" width="88" height="88" viewBox="0 0 108 108" aria-hidden="true"><rect width="108" height="108" rx="26" fill="var(--accent)"/><use href="#logo" x="26" y="24" width="56" height="62" style="color:var(--on-accent)"/></svg>
+      <h1 class="t-display" id="ob-title">Say it once. Nudge remembers.</h1>
+      <p class="lede">After a conversation, tap the mic and talk. Nudge pulls out what to follow up on and brings it back when it matters.</p>
+      <ul class="step-list">
+        <li><span class="n">1</span><div><p class="t-title">Talk for a few seconds</p><p class="t-small">Who, what, and when if it matters.</p></div></li>
+        <li><span class="n">2</span><div><p class="t-title">It becomes a short note</p><p class="t-small">Updates to an old story join the note you already have.</p></div></li>
+        <li><span class="n">3</span><div><p class="t-title">Three check-ins a day</p><p class="t-small">Morning, afternoon and night, plus on-time alerts.</p></div></li>
+      </ul>
+      <div class="step-foot"><button class="btn btn-primary full" data-next>Get started</button></div>
+    </div>
+
+    <div class="step" data-step="1" hidden>
+      <h1 class="t-display">Add your Gemini key</h1>
+      <p class="lede">Nudge uses Google's Gemini to understand what you say. The key is free and yours: it stays on this phone and only goes to Google.</p>
+      <label class="field" id="ob-key-field"><span>API key</span><input class="input" type="password" id="ob-key" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><span class="hint" id="ob-key-hint">Open AI Studio, tap Create API key, copy it, come back and paste.</span></label>
+      <div class="btn-row" style="margin-top:12px"><a class="btn btn-secondary sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-out"/></svg>Open AI Studio</a></div>
+      <div class="step-foot"><button class="btn btn-primary full" id="ob-key-save">Check and continue</button></div>
+    </div>
+
+    <div class="step" data-step="2" hidden>
+      <h1 class="t-display">Let Nudge tap you on the shoulder</h1>
+      <p class="lede">Check-ins arrive as notifications. You can change the times any time in Settings.</p>
+      <div class="panel" style="margin-top:24px">
+        <div class="row"><div class="row-text"><p class="t-title">Morning</p></div><span class="t-body muted" id="ob-t0"></span></div>
+        <div class="row"><div class="row-text"><p class="t-title">Afternoon</p></div><span class="t-body muted" id="ob-t1"></span></div>
+        <div class="row"><div class="row-text"><p class="t-title">Night</p></div><span class="t-body muted" id="ob-t2"></span></div>
+      </div>
+      <p class="fine" id="ob-notif-note"></p>
+      <div class="step-foot"><button class="btn btn-primary full" id="ob-notif">Allow notifications</button><button class="btn btn-ghost full" id="ob-done">Not now</button></div>
     </div>
   </div>
 </section>
 
 <input type="file" id="shots-input" accept="image/*" multiple hidden />
 <input type="file" id="restore-input" accept="application/json,.json,text/plain" hidden />
-<div class="toast" id="toast" hidden><span id="toast-msg"></span><button class="text-btn" id="toast-action" hidden></button></div>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden><span id="toast-msg"></span><button class="btn" id="toast-action" hidden></button></div>
 
 <script src="app.js"></script>
 </body>

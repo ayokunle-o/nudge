@@ -226,6 +226,7 @@ function changeSummary({ created, updated }) {
 /* ---------------- Recording (16 kHz mono, MP3 for small uploads) ----------------
    A session collects audio across one or more mic segments, so a recording interrupted by the
    screen turning off or a call can be paused and continued instead of being sent half-finished. */
+let meterLevel = 0;
 let session = null; // { chunks, rate, elapsed (ms before current segment), segStart, live }
 const MAX_MS = 10 * 60 * 1000;
 
@@ -239,7 +240,12 @@ async function startMic() {
   const proc = ctx.createScriptProcessor(4096, 1, 1);
   if (!session) session = { chunks: [], rate: ctx.sampleRate, elapsed: 0 };
   const chunks = session.chunks;
-  proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+  proc.onaudioprocess = (e) => {
+    const buf = new Float32Array(e.inputBuffer.getChannelData(0));
+    chunks.push(buf);
+    let sum = 0; for (let i = 0; i < buf.length; i += 4) sum += buf[i] * buf[i];
+    meterLevel = Math.min(1, Math.sqrt(sum / (buf.length / 4)) * 5); // drives the bars on the recording screen
+  };
   src.connect(proc); proc.connect(ctx.destination);
   session.live = { stream, ctx, src, proc };
   session.segStart = Date.now();
@@ -392,6 +398,7 @@ async function queueRecording(audio) {
 
 async function processJob(job, data) {
   if (inFlight.has(job.id)) return;
+  if (offline) { job.status = 'pending'; render(); return; } // wait for the 'online' event
   inFlight.add(job.id);
   job.status = 'pending'; job.error = null;
   render();
@@ -441,17 +448,19 @@ async function notifyNow(title, body) {
   } catch (e) { console.error(e); }
 }
 
+const waiting = (j) => offline && !inFlight.has(j.id);
 const dur = (s) => `${Math.floor(s / 60)}:${pad(s % 60)}`;
 function jobsHtml() {
   if (!jobs.length) return '';
-  return `<section class="group">${jobs.map((j) => j.status === 'failed'
+  return `<section class="group" aria-label="Recordings">${jobs.map((j) => j.status === 'failed'
     ? `<article class="job failed" data-job="${j.id}">
-        <div class="job-body"><p class="text">Couldn't sort a ${dur(j.seconds)} recording</p><p class="context">${esc(j.error || '')} It's saved on your phone.</p></div>
-        <div class="job-actions"><button class="text-btn danger" data-job-act="discard">Discard</button><button class="primary" data-job-act="retry">Retry</button></div>
+        ${icon('alert')}
+        <div class="job-body"><p class="t-title">Couldn't sort a ${dur(j.seconds)} recording</p><p>${esc(j.error || '')} The recording is safe on your phone.</p></div>
+        <div class="job-actions"><button class="btn btn-ghost sm" data-job-act="discard">Discard</button><button class="btn btn-primary sm" data-job-act="retry">${icon('retry', 'sm')}Try again</button></div>
       </article>`
-    : `<article class="job" data-job="${j.id}">
-        <span class="spinner" aria-hidden="true"></span>
-        <div class="job-body"><p class="text">Sorting a ${dur(j.seconds)} recording…</p><p class="context">Saved on your phone. You can leave the app; you'll get a notification when it's done.</p></div>
+    : `<article class="job" data-job="${j.id}" aria-busy="true">
+        ${waiting(j) ? icon('offline') : '<span class="spinner" aria-hidden="true"></span>'}
+        <div class="job-body"><p class="t-title">${waiting(j) ? `A ${dur(j.seconds)} recording is waiting` : `Sorting a ${dur(j.seconds)} recording`}</p><p>${waiting(j) ? "It's saved on your phone and will be sorted as soon as you're online." : "You can leave the app. You'll get a notification when it's done."}</p></div>
       </article>`).join('')}</section>`;
 }
 
@@ -530,18 +539,27 @@ async function reschedule() {
   }
 }
 
-async function setupNotifications() {
-  if (!isNative) return;
-  try {
-    await LocalNotifications.createChannel({ id: 'nudges', name: 'Nudges', description: 'Daily check-ins and reminders', importance: 4, visibility: 1, vibration: true });
-    await LocalNotifications.requestPermissions();
-  } catch (e) { console.error(e); }
+// Creates the channel; asks for permission only when asked to (never before the first-run screen explains why).
+async function setupNotifications(ask = false) {
+  if (isNative) {
+    try {
+      await LocalNotifications.createChannel({ id: 'nudges', name: 'Check-ins and reminders', description: 'Morning, afternoon and night check-ins, and on-time reminders', importance: 4, visibility: 1, vibration: true, lightColor: '#FFC83A' });
+      if (ask) await LocalNotifications.requestPermissions();
+    } catch (e) { console.error(e); }
+  }
+  await refreshNotifPerm();
 }
 
 /* ---------------- Rendering ---------------- */
 const KIND_CLASS = { 'follow-up': 'follow-up', 'to-do': 'to-do', 'keep in mind': 'keep' };
 const KIND_LABEL = { 'follow-up': 'Follow up', 'to-do': 'To do', 'keep in mind': 'Keep in mind' };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const icon = (name, size = '') => `<svg class="i ${size}" aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const SLOT_NAMES = ['morning', 'afternoon', 'night'];
+let doneOpen = false;
+let seenIds = null; // cards already on screen, so only new ones animate in
+let offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+let notifPerm = 'unknown'; // granted | denied | prompt | unknown
 
 function shortDay(iso) {
   const d = ymd(new Date(iso));
@@ -549,67 +567,148 @@ function shortDay(iso) {
   if (d === ymd(addDays(new Date(), -1))) return 'Yesterday';
   return new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 }
+const clock = (hhmm) => { const [h, m] = (hhmm || '08:00').split(':').map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }); };
 
 function latestUpdate(i) {
   const h = i.history || [];
   if (!h.length) return '';
   const last = h[h.length - 1];
   const more = h.length > 1 ? ` · ${h.length} updates` : '';
-  return `<button class="update" data-act="edit"><span class="update-day">${shortDay(last.at)}${more}</span>${esc(last.note)}</button>`;
+  return `<button class="update" data-act="edit"><span class="when">${shortDay(last.at)}${more}</span>${esc(last.note)}</button>`;
+}
+
+function timeChip(i) {
+  if (!i.remindAt) return '';
+  const d = new Date(i.remindAt);
+  const today = ymd(d) === todayStr();
+  const soon = d > new Date() && d - new Date() < 3600e3; // under an hour away
+  return `<span class="chip time${soon ? ' due' : ''}">${icon('clock', 'sm')}${today ? '' : niceDay(ymd(d)) + ' · '}${niceTime(i.remindAt)}</span>`;
 }
 
 function cardHtml(i) {
-  const chips = [`<span class="chip ${KIND_CLASS[i.kind] || ''}">${KIND_LABEL[i.kind] || i.kind}</span>`];
+  const chips = [`<span class="chip ${KIND_CLASS[i.kind] || ''}"><span class="dot"></span>${KIND_LABEL[i.kind] || esc(i.kind)}</span>`];
   if (i.person) chips.push(`<span class="chip">${esc(i.person)}</span>`);
-  if (i.remindAt) chips.push(`<span class="chip time">${ymd(new Date(i.remindAt)) === todayStr() ? '' : niceDay(ymd(new Date(i.remindAt))) + ' · '}${niceTime(i.remindAt)}</span>`);
-  return `<article class="card${i.done ? ' done' : ''}" data-id="${i.id}">
-    <button class="check" data-act="toggle" aria-label="${i.done ? 'Mark not done' : 'Mark done'}">
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>
-    </button>
+  if (i.remindAt) chips.push(timeChip(i));
+  const enter = seenIds && !seenIds.has(i.id) ? ' enter' : '';
+  return `<article class="card${i.done ? ' done' : ''}${enter}" data-id="${i.id}">
+    <button class="check" data-act="toggle" role="checkbox" aria-checked="${i.done ? 'true' : 'false'}" aria-label="Done: ${esc(i.text)}"><span class="box"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg></span></button>
     <div class="card-body">
-      <p class="text">${esc(i.text)}</p>
-      ${i.context ? `<p class="context">${esc(i.context)}</p>` : ''}
+      <p class="card-text">${esc(i.text)}</p>
+      ${i.context ? `<p class="card-sub">${esc(i.context)}</p>` : ''}
       ${latestUpdate(i)}
       <div class="meta">${chips.join('')}</div>
     </div>
-    <button class="more" data-act="edit" aria-label="Edit">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
-    </button>
+    <button class="icon-btn on-surface" data-act="menu" aria-label="More for this note" aria-haspopup="menu">${icon('more')}</button>
   </article>`;
 }
 
-function render() {
-  $('#today-label').textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
-  $('#setup-banner').hidden = !!settings.key.trim();
+// The next check-in still to come, as a sentence.
+function nextCheckin() {
+  const now = new Date();
+  for (let d = 0; d < 2; d++) {
+    const day = addDays(now, d);
+    for (let s = 0; s < 3; s++) {
+      const [hh, mm] = (settings.times[s] || DEFAULTS.times[s]).split(':').map(Number);
+      const at = new Date(day.getFullYear(), day.getMonth(), day.getDate(), hh, mm);
+      if (at > now) return `${d ? 'Tomorrow' : 'Next'} ${SLOT_NAMES[s]} check-in at ${clock(settings.times[s])}`;
+    }
+  }
+  return '';
+}
 
+function heroHtml(nowCount, hasItems) {
+  const eyebrow = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
+  let title;
+  if (!hasItems) title = "What's on your mind?";
+  else if (!nowCount) title = 'All clear for <mark>today</mark>';
+  else title = `<mark>${nowCount} ${nowCount === 1 ? 'thing' : 'things'}</mark> on your mind`;
+  const upcoming = items.filter((i) => !i.done && i.remindAt && new Date(i.remindAt) > new Date()).sort((a, b) => a.remindAt.localeCompare(b.remindAt))[0];
+  let next = '';
+  if (upcoming && ymd(new Date(upcoming.remindAt)) === todayStr()) next = `${icon('clock')}<span>${esc(upcoming.text)} at ${niceTime(upcoming.remindAt)}</span>`;
+  else if (hasItems && notifPerm !== 'denied') next = `${icon('bell')}<span>${nextCheckin()}</span>`;
+  return `<p class="eyebrow">${eyebrow}</p><h1 class="t-display">${title}</h1>${next ? `<p class="next">${next}</p>` : ''}`;
+}
+
+function noticesHtml() {
+  const out = [];
+  if (!settings.key.trim()) {
+    out.push(`<div class="notice warn">${icon('key')}<div class="notice-body"><p class="t-title">Add your Gemini key</p><p>Nudge needs it to understand what you say. It's free and stays on this phone.</p><button class="btn btn-secondary sm" data-act="add-key">Add key</button></div></div>`);
+  } else if (notifPerm === 'denied') {
+    out.push(`<div class="notice">${icon('bell')}<div class="notice-body"><p class="t-title">Check-ins are off</p><p>Notifications are blocked, so Nudge can't remind you. Turn them on in Android Settings → Apps → Nudge → Notifications.</p></div></div>`);
+  }
+  return out.join('');
+}
+
+const EMPTY_ART = `<svg class="empty-art" viewBox="0 0 160 120" fill="none" aria-hidden="true">
+  <rect x="30" y="14" width="112" height="44" rx="12" fill="var(--surface)" stroke="var(--line-strong)"/>
+  <rect x="44" y="28" width="54" height="9" rx="4.5" fill="var(--accent)"/><rect x="44" y="42" width="72" height="6" rx="3" fill="var(--line-strong)"/>
+  <rect x="18" y="66" width="112" height="44" rx="12" fill="var(--surface)" stroke="var(--line-strong)"/>
+  <circle cx="38" cy="88" r="8" stroke="var(--line-strong)" stroke-width="2"/><rect x="54" y="80" width="50" height="7" rx="3.5" fill="var(--line-strong)"/><rect x="54" y="92" width="34" height="6" rx="3" fill="var(--line)"/>
+</svg>`;
+
+function render() {
   const t = todayStr();
   const open = items.filter((i) => !i.done);
   const now = open.filter((i) => i.startDate <= t).sort((a, b) => (a.remindAt || 'z').localeCompare(b.remindAt || 'z'));
   const later = open.filter((i) => i.startDate > t).sort((a, b) => a.startDate.localeCompare(b.startDate));
   const done = items.filter((i) => i.done).sort((a, b) => (b.doneAt || '').localeCompare(a.doneAt || ''));
 
+  $('#hero').innerHTML = heroHtml(now.length, items.length > 0);
+  $('#notices').innerHTML = noticesHtml();
+  $('#offline-pill').hidden = !offline;
+  $('#mic-hint').textContent = items.length ? '' : 'Tap to talk';
+
   if (!items.length && !jobs.length) {
-    $('#list').innerHTML = calendarHtml() + `<div class="empty"><h2>Nothing to remember yet</h2><p>After a conversation, tap the mic and just talk. Nudge sorts it out and checks in with you morning, afternoon and night.</p><div class="empty-actions"><button class="secondary" data-act="restore">Restore from a backup file</button><button class="secondary" data-act="import-shots">Import from screenshots of your old list</button></div></div>`;
+    seenIds = new Set();
+    $('#list').innerHTML = calendarHtml() + `<div class="empty">${EMPTY_ART}<h2 class="t-h2">Nothing to remember yet</h2><p>After a conversation, tap the mic and talk it through. Nudge turns it into short notes and checks in with you three times a day.</p><div class="empty-actions"><button class="btn btn-ghost sm" data-act="restore">${icon('file', 'sm')}Restore from a backup</button><button class="btn btn-ghost sm" data-act="import-shots">${icon('image', 'sm')}Import screenshots of an old list</button></div></div>`;
     return;
   }
 
   let html = jobsHtml() + calendarHtml();
-  if (!items.length) { $('#list').innerHTML = html; return; }
-  html += `<section class="group"><div class="group-head"><h2>On your mind today</h2><span class="count">${now.length}</span></div>${
-    now.length ? now.map(cardHtml).join('') : `<p class="context" style="margin:0 2px">All clear for today.</p>`}</section>`;
-
-  if (later.length) {
-    const byDay = {};
-    later.forEach((i) => (byDay[i.startDate] ||= []).push(i));
-    for (const [d, list] of Object.entries(byDay)) {
-      html += `<section class="group"><div class="group-head"><h2>${niceDay(d)}</h2><span class="count">${list.length}</span></div>${list.map(cardHtml).join('')}</section>`;
+  if (items.length) {
+    html += `<section class="group" aria-labelledby="g-today"><div class="group-head"><h2 id="g-today">Today</h2><span class="count">${now.length || ''}</span></div>${
+      now.length ? now.map(cardHtml).join('') : `<p class="all-clear">Nothing due today.${later.length ? ' The next note is below.' : ''}</p>`}</section>`;
+    if (later.length) {
+      const byDay = {};
+      later.forEach((i) => (byDay[i.startDate] ||= []).push(i));
+      for (const [d, list] of Object.entries(byDay)) {
+        html += `<section class="group" aria-label="${niceDay(d)}"><div class="group-head"><h2>${niceDay(d)}</h2><span class="count">${list.length}</span></div>${list.map(cardHtml).join('')}</section>`;
+      }
+    }
+    if (done.length) {
+      html += `<section class="group" aria-label="Done"><div class="group-head"><button class="btn btn-ghost sm" data-act="toggle-done" aria-expanded="${doneOpen}" style="margin-left:-14px">Done · ${done.length}</button>${doneOpen ? `<button class="btn btn-ghost sm" data-act="clear-done">Clear all</button>` : ''}</div>${doneOpen ? done.slice(0, 30).map(cardHtml).join('') : ''}</section>`;
     }
   }
-  if (done.length) {
-    html += `<section class="group"><div class="group-head"><h2>Done</h2><button class="text-btn" data-act="clear-done">Clear ${done.length}</button></div>${done.slice(0, 20).map(cardHtml).join('')}</section>`;
-  }
   $('#list').innerHTML = html;
+  seenIds = new Set(items.map((i) => i.id));
 }
+
+/* ---------------- Menu ---------------- */
+let menuEl = null;
+function closeMenu() { if (menuEl) { const back = menuEl._from; menuEl.remove(); menuEl = null; back?.focus?.(); } }
+function openMenu(anchor, entries) {
+  closeMenu();
+  const m = document.createElement('div');
+  m.className = 'menu'; m.setAttribute('role', 'menu'); m._from = anchor;
+  m.innerHTML = entries.map((e) => e === '-' ? '<hr>' : `<button role="menuitem" class="${e.danger ? 'danger' : ''}" data-k="${e.k}">${icon(e.icon)}${e.label}</button>`).join('');
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  const h = m.offsetHeight;
+  const top = r.bottom + 4 + h > window.innerHeight - 12 ? r.top - h - 4 : r.bottom + 4;
+  m.style.top = `${Math.max(12, top)}px`;
+  m.style.right = `${Math.max(12, window.innerWidth - r.right)}px`;
+  const btns = [...m.querySelectorAll('button')];
+  m.addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; const ent = entries.find((x) => x.k === b.dataset.k); closeMenu(); ent?.run(); });
+  m.addEventListener('keydown', (e) => {
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+    if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); closeMenu(); }
+  });
+  setTimeout(() => btns[0]?.focus(), 0);
+  menuEl = m;
+}
+document.addEventListener('pointerdown', (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
 
 async function commit() {
   await saveItems();
@@ -638,7 +737,7 @@ async function connectCalendar() {
   try {
     const { result } = await CapacitorCalendar.requestFullCalendarAccess();
     if (result !== 'granted') {
-      toast('Calendar permission was not given. You can allow it in Android Settings → Apps → Nudge.');
+      toast('Calendar access is off. Allow it in Android Settings → Apps → Nudge → Permissions.');
       return;
     }
     await openCalendarPicker();
@@ -693,6 +792,7 @@ async function saveCalendarChoice() {
   settings.calendar = { enabled: true, id: c.id, name: calLabel(c), account: calAccount(c), read };
   await saveSettings();
   closeSheets();
+  renderCalendarStatus();
   await refreshCalendar();
   await syncCalendar();
   render(); await reschedule();
@@ -710,12 +810,17 @@ async function disconnectCalendar() {
 function renderCalendarStatus() {
   const el = $('#cal-status');
   if (!el) return;
-  const on = settings.calendar?.enabled;
-  const where = on ? (settings.calendar.account && settings.calendar.account !== settings.calendar.name ? `${settings.calendar.name} (${settings.calendar.account})` : settings.calendar.name) : '';
+  const c = settings.calendar || {};
+  const on = !!c.enabled;
+  const where = on ? (c.account && c.account !== c.name ? `${c.name} (${c.account})` : c.name) : '';
+  $('#cal-head').textContent = on ? where : 'Not connected';
+  const st = $('#cal-state');
+  st.className = `state ${on ? 'ok' : 'off'}`;
+  st.textContent = on ? 'On' : 'Off';
   el.textContent = on
-    ? `Adding events to ${where}, showing ${settings.calendar.read?.length ? `${settings.calendar.read.length} calendar${settings.calendar.read.length === 1 ? '' : 's'}` : 'all calendars'}. Anything with a set time goes on your calendar, and your events show in Nudge and in morning check-ins. Event titles and times are shared with Gemini when it sorts your notes.`
-    : "Connect your phone's calendar (it syncs with Google Calendar). Timed items like interviews go on your calendar, and your events show up in Nudge.";
-  $('#cal-connect').hidden = !!on;
+    ? `Notes with a set time go on this calendar. Events from ${c.read?.length ? `${c.read.length} calendar${c.read.length === 1 ? '' : 's'}` : 'all calendars'} show in Nudge and in your morning check-in. Event titles and times are sent to Gemini with your notes so "after my 2pm call" makes sense.`
+    : "Uses the calendar on this phone, which syncs with Google Calendar. Interviews and calls you mention go on it, and today's events show in Nudge.";
+  $('#cal-connect').hidden = on;
   $('#cal-disconnect').hidden = !on;
   $('#cal-change').hidden = !on;
 }
@@ -759,8 +864,8 @@ function calendarHtml() {
   const now = Date.now();
   const today = eventsOn(todayStr()).filter((e) => e.allDay || e.end > now);
   if (!today.length) return '';
-  return `<section class="group cal"><div class="group-head"><h2>Today on your calendar</h2><span class="count">${today.length}</span></div>
-    <div class="cal-list">${today.map((e) => `<div class="cal-row${!e.allDay && e.start <= now ? ' now' : ''}"><span class="cal-time">${evTime(e)}</span><span class="cal-title">${esc(e.title)}${e.location ? `<span class="cal-loc">${esc(e.location)}</span>` : ''}</span></div>`).join('')}</div></section>`;
+  return `<section class="group" aria-labelledby="g-cal"><div class="group-head"><h2 id="g-cal">On your calendar today</h2><span class="count">${today.length}</span></div>
+    <div class="agenda">${today.map((e) => `<div class="agenda-row${!e.allDay && e.start <= now ? ' now' : ''}"><span class="agenda-time">${evTime(e)}</span><span class="agenda-title">${esc(e.title)}${e.location ? `<span class="agenda-loc">${esc(e.location)}</span>` : ''}</span></div>`).join('')}</div></section>`;
 }
 
 // Puts timed items on the calendar and keeps them in step with Nudge.
@@ -867,11 +972,11 @@ function renderBackupStatus() {
   if (!el) return;
   if (backupState.at) {
     const d = new Date(backupState.at);
-    el.textContent = `Backed up automatically ${shortDay(backupState.at).toLowerCase() === 'today' ? 'today' : shortDay(backupState.at)} at ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} to Documents/Nudge/${backupState.file}. It stays on your phone even if you uninstall Nudge.`;
+    el.textContent = `Last saved ${shortDay(backupState.at).toLowerCase() === 'today' ? 'today' : shortDay(backupState.at)} at ${d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })} to Documents/Nudge/${backupState.file}. Nudge saves after every change, and the file stays even if you uninstall the app. Your key is never included.`;
   } else if (backupState.error) {
-    el.textContent = `Automatic backup isn't working on this phone (${backupState.error.slice(0, 80)}). Use "Save a copy now" instead.`;
+    el.textContent = `Automatic backup isn't working on this phone (${backupState.error.slice(0, 80)}). Use "Save a copy" instead.`;
   } else {
-    el.textContent = 'Your list is backed up automatically to Documents/Nudge once you have something on it. It stays on your phone even if you uninstall Nudge.';
+    el.textContent = 'Once you have a note, Nudge saves your list to Documents/Nudge after every change. The file stays even if you uninstall the app.';
   }
 }
 
@@ -953,14 +1058,14 @@ let cancelImport = () => {};
 async function importScreenshots(files) {
   files = files.slice(0, 10);
   if (!files.length) return;
-  if (!settings.key.trim()) { openSettings(); toast('Add your Gemini key first, then import'); return; }
+  if (!settings.key.trim()) { openSettings(true); toast('Add your Gemini key first, then import'); return; }
   closeSheets();
   importCancelled = false;
   // Cancel stops waiting immediately, even mid-request.
   const cancelled = new Promise((_, rej) => { cancelImport = () => { importCancelled = true; rej(Object.assign(new Error('cancelled'), { cancelled: true })); }; });
   cancelled.catch(() => {});
-  const ov = $('#rec');
-  ov.hidden = false; ov.classList.remove('paused'); ov.classList.add('busy', 'importing');
+  setRec('busy', 'Importing screenshots', 'Preparing…');
+  $('#rec').classList.add('importing');
   const started = Date.now();
   let step = '';
   const show = (title, hint) => { step = title; $('#rec-time').textContent = title; if (hint) $('#rec-hint').textContent = hint; };
@@ -996,8 +1101,8 @@ async function importScreenshots(files) {
     }
   } finally {
     clearInterval(clock);
-    ov.hidden = true;
-    ov.classList.remove('importing');
+    $('#rec').classList.remove('importing');
+    hideRec();
   }
   await commit();
   const undoAll = async () => { for (const u of undos.reverse()) u(); await commit(); };
@@ -1023,56 +1128,96 @@ async function saveCopyNow() {
 
 /* ---------------- Toast ---------------- */
 let toastTimer;
+function hideToast() {
+  const el = $('#toast');
+  if (el.hidden) return;
+  el.classList.add('leaving');
+  setTimeout(() => { el.hidden = true; el.classList.remove('leaving'); }, 130);
+}
 function toast(msg, actionLabel, action) {
+  const el = $('#toast');
   $('#toast-msg').textContent = msg;
   const btn = $('#toast-action');
   btn.hidden = !actionLabel;
   btn.textContent = actionLabel || '';
-  btn.onclick = async () => { $('#toast').hidden = true; await action?.(); };
-  $('#toast').hidden = false;
+  btn.onclick = async () => { hideToast(); await action?.(); };
+  el.classList.remove('leaving');
+  el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => ($('#toast').hidden = true), actionLabel ? 6000 : 3500);
+  toastTimer = setTimeout(hideToast, actionLabel ? 6000 : 3500);
 }
 
 /* ---------------- Capture flow ---------------- */
 let timerInt;
+let meterInt;
+const BARS = 29;
+const fmt = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${pad(s % 60)}`; };
 
-function showRecording() {
+function startMeter() {
+  const m = $('#meter');
+  if (m.children.length !== BARS) m.innerHTML = '<i></i>'.repeat(BARS);
+  const bars = [...m.children];
+  const hist = new Array(BARS).fill(0);
+  clearInterval(meterInt);
+  meterInt = setInterval(() => {
+    hist.shift(); hist.push(meterLevel);
+    meterLevel *= 0.6;
+    // Newest sound in the middle, spreading outwards.
+    const mid = (BARS - 1) / 2;
+    bars.forEach((b, i) => {
+      const v = hist[BARS - 1 - Math.round(Math.abs(i - mid) * 2)] || 0;
+      b.style.height = `${Math.round(6 + v * 64)}px`;
+    });
+  }, 90);
+}
+const stopMeter = () => clearInterval(meterInt);
+
+function setRec(state, label, hint) {
   const ov = $('#rec');
   ov.hidden = false;
-  ov.classList.remove('busy', 'paused');
-  $('#rec-state').textContent = 'Listening';
-  $('#rec-hint').textContent = 'Talk it through. Who, what, and when if it matters.';
+  ov.classList.toggle('paused', state === 'paused');
+  ov.classList.toggle('busy', state === 'busy');
+  if (state !== 'busy') ov.classList.remove('importing');
+  $('#dock').hidden = true;
+  if (label) $('#rec-state').textContent = label;
+  if (hint) $('#rec-hint').textContent = hint;
+}
+function hideRec() {
+  $('#rec').hidden = true;
+  $('#dock').hidden = false;
+  stopMeter();
+}
+
+function showRecording() {
+  setRec('live', 'Listening', 'Talk it through. Who, what, and when if it matters.');
   clearInterval(timerInt);
   const tick = () => {
     const ms = sessionMs();
-    const s = Math.floor(ms / 1000);
-    $('#rec-time').textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`;
+    $('#rec-time').textContent = fmt(ms);
     if (ms >= MAX_MS) finishCapture();
   };
   tick(); timerInt = setInterval(tick, 250);
+  startMeter();
+  setTimeout(() => $('#rec-stop').focus(), 50);
 }
 
 function showPaused(reason) {
   clearInterval(timerInt);
-  const ov = $('#rec');
-  ov.hidden = false;
-  ov.classList.remove('busy');
-  ov.classList.add('paused');
-  const s = Math.floor(sessionMs() / 1000);
-  $('#rec-time').textContent = `${Math.floor(s / 60)}:${pad(s % 60)}`;
-  $('#rec-state').textContent = 'Paused';
-  $('#rec-hint').textContent = reason || "Recording paused when you left the app. Nothing has been sent. Carry on where you stopped, or finish now.";
+  stopMeter();
+  setRec('paused', 'Paused', reason || 'Paused when you left the app. Nothing has been sent. Carry on where you stopped, or finish now.');
+  $('#rec-time').textContent = fmt(sessionMs());
+  setTimeout(() => $('#rec-resume').focus(), 50);
 }
 
 async function beginCapture() {
-  if (!settings.key.trim()) { openSettings(); toast('Add your Gemini key first'); return; }
+  if (!settings.key.trim()) { openSettings(true); toast('Add your Gemini key first'); return; }
   if (session) { if (!session.live) showPaused(); return; }
   try {
     await startMic();
   } catch (e) {
     session = null;
-    toast('Microphone permission is needed to record');
+    if (/NotAllowed|Permission|denied/i.test(`${e?.name} ${e?.message}`)) openSheet('#mic-sheet');
+    else toast("Couldn't start the microphone. Another app may be using it.");
     return;
   }
   showRecording();
@@ -1082,7 +1227,7 @@ async function resumeCapture() {
   try {
     await startMic();
   } catch (e) {
-    toast('Microphone is not available right now');
+    toast("Couldn't start the microphone. Another app may be using it.");
     return;
   }
   await clearDraft();
@@ -1101,15 +1246,13 @@ async function pauseCapture() {
 async function finishCapture() {
   if (!session) return;
   clearInterval(timerInt);
-  const ov = $('#rec');
-  ov.classList.add('busy');
-  ov.classList.remove('paused');
-  $('#rec-state').textContent = 'Saving';
-  $('#rec-hint').textContent = 'One moment…';
+  stopMeter();
+  setRec('busy', 'Saving', 'Keeping it safe on your phone first.');
+  $('#rec-time').textContent = 'One moment';
   let audio = null;
   try { audio = await stopRecording(); } catch (e) { console.error(e); }
-  ov.hidden = true;
-  if (!audio) { toast('That was too short. Hold on a little longer.'); return; }
+  hideRec();
+  if (!audio) { toast('That was too short to sort. Try again and talk a little longer.'); return; }
   try {
     await queueRecording(audio);
   } catch (e) {
@@ -1123,31 +1266,153 @@ async function cancelCapture() {
   await stopMic();
   session = null;
   await clearDraft();
-  $('#rec').hidden = true;
+  hideRec();
   if (hadAudio) toast('Recording discarded');
 }
 
 function friendlyError(e) {
   const m = String(e?.message || e);
-  if (/api key|API_KEY|permission|403|400/i.test(m) && /key/i.test(m)) return 'Gemini key looks wrong. Check it in Settings.';
+  if (/api key|API_KEY|permission|403|400/i.test(m) && /key/i.test(m)) return 'Your Gemini key was refused. Check it in Settings.';
   if (/quota|429|rate/i.test(m)) return 'Gemini is busy or over the free limit. Try again in a minute.';
   if (/fetch|network|Failed/i.test(m)) return 'No connection. Try again when you are online.';
   return m.length > 120 ? m.slice(0, 117) + '…' : m;
 }
 
 /* ---------------- Sheets ---------------- */
-function openSheet(id) { $('#toast').hidden = true; $(id).hidden = false; }
-function closeSheets() { document.querySelectorAll('.sheet').forEach((s) => (s.hidden = true)); }
+function openSheet(id) {
+  hideToast(); closeMenu();
+  document.querySelectorAll('dialog.sheet[open]').forEach((d) => { if (`#${d.id}` !== id) d.close(); });
+  const d = $(id);
+  d.classList.remove('closing');
+  if (!d.open) d.showModal();
+}
+function closeSheet(d) {
+  if (!d?.open || d.classList.contains('closing')) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { d.close(); return; }
+  d.classList.add('closing');
+  d.addEventListener('animationend', () => { d.classList.remove('closing'); d.close(); }, { once: true });
+}
+function closeSheets() { document.querySelectorAll('dialog.sheet[open]').forEach(closeSheet); }
 
-function openSettings() {
+/* ---------------- Gemini key check ---------------- */
+async function checkKey(key) {
+  if (!key) return { ok: false, msg: 'Paste your key first.' };
+  if (!/^[\w-]{20,}$/.test(key)) return { ok: false, msg: "That doesn't look like a Gemini key. It usually starts with AIza." };
+  try {
+    const res = await withTimeout(fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': key } }), 15000, 'timeout');
+    if (res.ok) return { ok: true };
+    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, msg: 'Google refused this key. Copy it again from AI Studio.' };
+    if (res.status === 429) return { ok: true, msg: 'Key works, but it is over its limit right now.' };
+    return { ok: false, unsure: true, msg: `Google answered with an error (${res.status}). Try again in a minute.` };
+  } catch {
+    return { ok: false, unsure: true, msg: "Couldn't reach Google to check it. Your connection may be off." };
+  }
+}
+
+function setFieldState(field, hint, state, msg, fallback) {
+  field.classList.toggle('invalid', state === 'bad');
+  hint.classList.toggle('err', state === 'bad');
+  hint.textContent = msg || fallback;
+}
+
+/* ---------------- Notifications permission ---------------- */
+async function refreshNotifPerm() {
+  try {
+    const p = await LocalNotifications.checkPermissions();
+    notifPerm = p.display || 'unknown';
+  } catch { notifPerm = 'unknown'; }
+  if (notifPerm === 'prompt-with-rationale') notifPerm = 'prompt';
+}
+
+async function renderNotifStatus() {
+  const st = $('#notif-state');
+  const text = $('#notif-text');
+  if (!st) return;
+  await refreshNotifPerm();
+  const times = settings.times.map(clock);
+  if (notifPerm === 'granted') { st.className = 'state ok'; st.textContent = 'On'; text.textContent = `Check-ins at ${times[0]}, ${times[1]} and ${times[2]}.`; }
+  else if (notifPerm === 'denied') { st.className = 'state bad'; st.textContent = 'Blocked'; text.textContent = 'Turn them on in Android Settings → Apps → Nudge → Notifications.'; }
+  else { st.className = 'state off'; st.textContent = 'Off'; text.textContent = "Not allowed yet, so check-ins won't arrive."; }
+  $('#set-notif').hidden = notifPerm === 'granted' || notifPerm === 'denied';
+  $('#set-exact').hidden = true;
+  if (isNative && notifPerm === 'granted') {
+    try { const s = await LocalNotifications.checkExactNotificationSetting(); $('#set-exact').hidden = s.exact_alarm === 'granted'; } catch {}
+  }
+}
+
+/* ---------------- Settings page ---------------- */
+let settingsFrom = null;
+function openSettings(focusKey = false) {
+  closeSheets(); closeMenu(); hideToast();
+  settingsFrom = document.activeElement;
   $('#set-key').value = settings.key;
+  $('#set-key').type = 'password'; $('#key-show').textContent = 'Show';
+  setFieldState($('#key-field'), $('#key-hint'), null, '', 'Free from Google AI Studio. It stays on this phone and only goes to Google.');
   settings.times.forEach((t, n) => ($(`#set-t${n}`).value = t));
   $('#set-model').value = settings.model;
   renderBackupStatus();
   renderCalendarStatus();
-  openSheet('#settings');
+  renderNotifStatus();
+  const pg = $('#settings');
+  pg.classList.remove('closing');
+  pg.hidden = false;
+  pg.scrollTop = 0;
+  setTimeout(() => (focusKey && !settings.key ? $('#set-key') : $('#settings-back')).focus(), 60);
 }
 
+async function saveSettingsForm() {
+  const before = JSON.stringify([settings.key, settings.times, settings.model]);
+  settings.key = $('#set-key').value.trim();
+  settings.times = [0, 1, 2].map((n) => $(`#set-t${n}`).value || DEFAULTS.times[n]);
+  settings.model = $('#set-model').value.trim() || DEFAULTS.model;
+  if (JSON.stringify([settings.key, settings.times, settings.model]) === before) return false;
+  await saveSettings();
+  render(); reschedule();
+  return true;
+}
+
+async function closeSettings() {
+  const pg = $('#settings');
+  if (pg.hidden) return;
+  await saveSettingsForm();
+  const done = () => { pg.hidden = true; pg.classList.remove('closing'); settingsFrom?.focus?.(); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
+  pg.classList.add('closing');
+  pg.addEventListener('animationend', done, { once: true });
+}
+
+/* ---------------- First run ---------------- */
+let obStep = 0;
+function showOnboardStep(n) {
+  obStep = n;
+  document.querySelectorAll('#onboard .step').forEach((s) => (s.hidden = Number(s.dataset.step) !== n));
+  document.querySelectorAll('#ob-steps i').forEach((d, i) => d.classList.toggle('on', i === n));
+  $('#ob-skip').hidden = n === 2;
+  if (n === 2) {
+    settings.times.forEach((t, i) => ($(`#ob-t${i}`).textContent = clock(t)));
+    $('#ob-notif-note').textContent = isNative ? 'Android will ask you to confirm.' : 'Notifications only work in the Android app.';
+  }
+  const step = document.querySelector(`#onboard .step[data-step="${n}"]`);
+  setTimeout(() => (n === 1 ? $('#ob-key') : step.querySelector('h1'))?.focus?.({ preventScroll: true }), 80);
+}
+function openOnboarding() {
+  $('#onboard').hidden = false;
+  $('#home').setAttribute('aria-hidden', 'true');
+  $('#dock').hidden = true;
+  showOnboardStep(settings.key ? 2 : 0);
+}
+async function finishOnboarding() {
+  settings.onboarded = true;
+  await saveSettings();
+  $('#onboard').hidden = true;
+  $('#home').removeAttribute('aria-hidden');
+  $('#dock').hidden = false;
+  render();
+  await reschedule();
+  $('#mic-btn').focus();
+}
+
+/* ---------------- Item sheet ---------------- */
 let editingId = null;
 function openItem(id) {
   const i = items.find((x) => x.id === id);
@@ -1156,11 +1421,28 @@ function openItem(id) {
   $('#item-edit').value = i.text;
   $('#item-date').value = i.startDate;
   $('#item-at').value = i.remindAt ? localIso(new Date(i.remindAt)).slice(0, 16) : '';
+  $('#item-clear-time').hidden = !i.remindAt;
+  $('#item-tomorrow').hidden = i.done;
   const story = [{ at: i.createdAt, note: `First noted: ${i.origin || i.text}` }, ...(i.history || [])];
   $('#item-history').innerHTML = story.length > 1
-    ? `<h3>How this has developed</h3><ol class="timeline">${story.map((h) => `<li><span>${shortDay(h.at)}</span>${esc(h.note)}</li>`).join('')}</ol>`
+    ? `<div class="field"><span>How this has developed</span><ol class="timeline">${story.map((h) => `<li><span class="when">${shortDay(h.at)}</span>${esc(h.note)}</li>`).join('')}</ol></div>`
     : '';
   openSheet('#item-sheet');
+}
+
+async function moveToTomorrow(it) {
+  it.startDate = ymd(addDays(new Date(), 1));
+  if (it.remindAt && new Date(it.remindAt) < addDays(new Date(new Date().setHours(23, 59, 0, 0)), 0)) it.remindAt = null;
+  await commit();
+  toast('Moved to tomorrow');
+}
+async function deleteItem(id) {
+  const idx = items.findIndex((x) => x.id === id);
+  if (idx < 0) return;
+  lastDeleted = { item: items[idx], idx };
+  items.splice(idx, 1);
+  await commit();
+  toast('Note deleted', 'Undo', async () => { items.splice(lastDeleted.idx, 0, lastDeleted.item); await commit(); });
 }
 
 /* ---------------- Wire up ---------------- */
@@ -1168,32 +1450,42 @@ function bind() {
   $('#mic-btn').onclick = beginCapture;
   $('#rec-stop').onclick = finishCapture;
   $('#rec-cancel').onclick = cancelCapture;
+  $('#rec-cancel-top').onclick = cancelCapture;
   $('#rec-resume').onclick = resumeCapture;
   $('#rec-busy-cancel').onclick = () => cancelImport();
   $('#rec-finish').onclick = finishCapture;
-  $('#open-settings').onclick = openSettings;
-  $('#banner-settings').onclick = openSettings;
-  $('#type-btn').onclick = () => { $('#type-input').value = ''; openSheet('#type-sheet'); setTimeout(() => $('#type-input').focus(), 50); };
+  $('#open-settings').onclick = () => openSettings();
+  $('#settings-back').onclick = closeSettings;
+  const openType = () => { $('#type-input').value = ''; openSheet('#type-sheet'); setTimeout(() => $('#type-input').focus(), 60); };
+  $('#type-btn').onclick = openType;
+  $('#mic-type').onclick = openType;
+  $('#mic-retry').onclick = () => { closeSheets(); beginCapture(); };
 
-  document.querySelectorAll('.sheet').forEach((s) => s.addEventListener('click', (e) => {
-    if (e.target === s || e.target.closest('[data-close]')) closeSheets();
-  }));
+  document.querySelectorAll('dialog.sheet').forEach((d) => {
+    d.addEventListener('click', (e) => { if (e.target === d || e.target.closest('[data-close]')) closeSheet(d); });
+    d.addEventListener('cancel', (e) => { e.preventDefault(); closeSheet(d); });
+  });
 
   $('#type-send').onclick = async () => {
     const txt = $('#type-input').value.trim();
-    if (!txt) return;
+    if (!txt) { $('#type-input').focus(); return; }
+    if (!settings.key.trim()) { closeSheets(); openSettings(true); toast('Add your Gemini key first'); return; }
     const btn = $('#type-send');
-    btn.disabled = true; btn.textContent = 'Adding…';
+    btn.disabled = true; btn.innerHTML = '<span class="spinner" aria-hidden="true"></span>Sorting';
     try {
       const result = await understand([{ text: `${prompt(false)}\n\nThe note:\n${txt}` }]);
       const change = applyResult(result, txt);
       closeSheets();
       await commit();
       if (change.created || change.updated) toast(changeSummary(change), 'Undo', async () => { change.undo(); await commit(); });
-      else toast("Didn't find anything to save");
+      else toast("Didn't find anything to remember in that");
     } catch (e) { toast(friendlyError(e)); }
     btn.disabled = false; btn.textContent = 'Add';
   };
+
+  $('#notices').addEventListener('click', (e) => {
+    if (e.target.closest('[data-act="add-key"]')) openSettings(true);
+  });
 
   $('#list').addEventListener('click', async (e) => {
     if (e.target.closest('[data-act="restore"]')) { $('#restore-input').click(); return; }
@@ -1207,20 +1499,37 @@ function bind() {
     }
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
+    if (btn.dataset.act === 'toggle-done') { doneOpen = !doneOpen; render(); return; }
     if (btn.dataset.act === 'clear-done') {
       const removed = items.filter((i) => i.done);
       items = items.filter((i) => !i.done);
       await commit();
-      toast(`Cleared ${removed.length}`, 'Undo', async () => { items = [...items, ...removed]; await commit(); });
+      toast(`Cleared ${removed.length} done`, 'Undo', async () => { items = [...items, ...removed]; await commit(); });
       return;
     }
-    const id = btn.closest('.card')?.dataset.id;
+    const card = btn.closest('.card');
+    const id = card?.dataset.id;
     const it = items.find((x) => x.id === id);
     if (!it) return;
     if (btn.dataset.act === 'toggle') {
       it.done = !it.done; it.doneAt = it.done ? new Date().toISOString() : null;
+      card.classList.toggle('done', it.done);
+      btn.setAttribute('aria-checked', String(it.done));
+      if (it.done) {
+        card.classList.add('leaving');
+        await new Promise((r) => setTimeout(r, 240));
+        toast('Done', 'Undo', async () => { it.done = false; it.doneAt = null; await commit(); });
+      }
       await commit();
     } else if (btn.dataset.act === 'edit') openItem(id);
+    else if (btn.dataset.act === 'menu') {
+      openMenu(btn, [
+        { k: 'edit', label: 'Edit', icon: 'edit', run: () => openItem(id) },
+        ...(it.done ? [] : [{ k: 'later', label: 'Move to tomorrow', icon: 'later', run: () => moveToTomorrow(it) }]),
+        '-',
+        { k: 'del', label: 'Delete', icon: 'trash', danger: true, run: () => deleteItem(id) },
+      ]);
+    }
   });
 
   $('#item-save').onclick = async () => {
@@ -1230,30 +1539,36 @@ function bind() {
     it.startDate = $('#item-date').value || it.startDate;
     const at = $('#item-at').value;
     it.remindAt = at ? new Date(at).toISOString() : null;
+    it.updatedAt = new Date().toISOString();
     closeSheets(); await commit();
-  };
-  $('#item-tomorrow').onclick = async () => {
-    const it = items.find((x) => x.id === editingId);
-    if (it) { it.startDate = ymd(addDays(new Date(), 1)); if (it.remindAt && new Date(it.remindAt) < new Date()) it.remindAt = null; }
-    closeSheets(); await commit(); toast('Moved to tomorrow');
-  };
-  $('#item-delete').onclick = async () => {
-    const idx = items.findIndex((x) => x.id === editingId);
-    if (idx < 0) return closeSheets();
-    lastDeleted = { item: items[idx], idx };
-    items.splice(idx, 1);
-    closeSheets(); await commit();
-    toast('Deleted', 'Undo', async () => { items.splice(lastDeleted.idx, 0, lastDeleted.item); await commit(); });
-  };
-
-  $('#set-save').onclick = async () => {
-    settings.key = $('#set-key').value.trim();
-    settings.times = [0, 1, 2].map((n) => $(`#set-t${n}`).value || DEFAULTS.times[n]);
-    settings.model = $('#set-model').value.trim() || DEFAULTS.model;
-    await saveSettings();
-    closeSheets(); render(); await reschedule(); scheduleBackup();
     toast('Saved');
   };
+  $('#item-clear-time').onclick = () => { $('#item-at').value = ''; $('#item-clear-time').hidden = true; };
+  $('#item-tomorrow').onclick = async () => {
+    const it = items.find((x) => x.id === editingId);
+    closeSheets();
+    if (it) await moveToTomorrow(it);
+  };
+  $('#item-delete').onclick = async () => { closeSheets(); await deleteItem(editingId); };
+
+  // Settings: changes save as you go, and again when you leave the page.
+  ['#set-t0', '#set-t1', '#set-t2', '#set-model'].forEach((s) => $(s).addEventListener('change', async () => { if (await saveSettingsForm()) { renderNotifStatus(); toast('Saved'); } }));
+  $('#set-key').addEventListener('change', async () => { if (await saveSettingsForm()) toast(settings.key ? 'Key saved' : 'Key removed'); });
+  $('#key-show').onclick = () => {
+    const k = $('#set-key'); const show = k.type === 'password';
+    k.type = show ? 'text' : 'password';
+    $('#key-show').textContent = show ? 'Hide' : 'Show';
+    $('#key-show').setAttribute('aria-label', show ? 'Hide key' : 'Show key');
+  };
+  $('#key-test').onclick = async () => {
+    const b = $('#key-test');
+    b.disabled = true; b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Checking';
+    const r = await checkKey($('#set-key').value.trim());
+    b.disabled = false; b.textContent = 'Check key';
+    setFieldState($('#key-field'), $('#key-hint'), r.ok ? 'ok' : 'bad', r.ok ? (r.msg || 'This key works.') : r.msg);
+    if (r.ok) await saveSettingsForm();
+  };
+  $('#set-notif').onclick = async () => { await setupNotifications(true); await renderNotifStatus(); render(); reschedule(); };
   $('#cal-connect').onclick = connectCalendar;
   $('#cal-disconnect').onclick = disconnectCalendar;
   $('#cal-change').onclick = openCalendarPicker;
@@ -1263,16 +1578,17 @@ function bind() {
   $('#shots-input').onchange = async (e) => {
     const files = [...(e.target.files || [])];
     e.target.value = '';
+    $('#settings').hidden = true;
     await importScreenshots(files);
   };
   $('#set-backup').onclick = saveCopyNow;
   $('#restore-input').onchange = async (e) => {
     const f = e.target.files?.[0];
     e.target.value = '';
-    if (f) await restoreFromFile(f);
+    if (f) { $('#settings').hidden = true; await restoreFromFile(f); }
   };
   $('#set-exact').onclick = async () => {
-    if (!isNative) return toast('Only on the phone');
+    if (!isNative) return toast('Only in the Android app');
     try {
       const s = await LocalNotifications.checkExactNotificationSetting();
       if (s.exact_alarm === 'granted') return toast('On-time alerts are already allowed');
@@ -1280,16 +1596,54 @@ function bind() {
     } catch { toast('Not needed on this phone'); }
   };
   $('#set-test').onclick = async () => {
-    if (!isNative) return toast('Only on the phone');
-    await setupNotifications();
+    if (!isNative) return toast('Only in the Android app');
+    await setupNotifications(true);
     await LocalNotifications.schedule({ notifications: [{ id: 999, title: 'Nudge works', body: 'This is how your check-ins will look.', channelId: 'nudges', schedule: { at: new Date(Date.now() + 3000), allowWhileIdle: true } }] });
-    toast('Sending in 3 seconds');
+    toast('Sending one in 3 seconds');
   };
+
+  // First run
+  document.querySelectorAll('#onboard [data-next]').forEach((b) => (b.onclick = () => showOnboardStep(obStep + 1)));
+  $('#ob-skip').onclick = finishOnboarding;
+  $('#ob-done').onclick = finishOnboarding;
+  $('#ob-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#ob-key-save').click(); });
+  $('#ob-key-save').onclick = async () => {
+    const b = $('#ob-key-save');
+    const key = $('#ob-key').value.trim();
+    b.disabled = true; b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Checking your key';
+    const r = await checkKey(key);
+    b.disabled = false; b.textContent = 'Check and continue';
+    if (!r.ok && !r.unsure) { setFieldState($('#ob-key-field'), $('#ob-key-hint'), 'bad', r.msg); $('#ob-key').focus(); return; }
+    settings.key = key; await saveSettings();
+    if (r.unsure) toast(`${r.msg} Saved it anyway.`);
+    showOnboardStep(2);
+  };
+  $('#ob-notif').onclick = async () => { await setupNotifications(true); await refreshNotifPerm(); await finishOnboarding(); };
+
+  // Android back: close the top-most layer first, never lose a recording.
+  App.addListener('backButton', () => {
+    if (menuEl) return closeMenu();
+    const sheet = document.querySelector('dialog.sheet[open]');
+    if (sheet) return closeSheet(sheet);
+    if (!$('#settings').hidden) return closeSettings();
+    if (!$('#onboard').hidden && obStep > 0 && obStep < 2) return showOnboardStep(obStep - 1);
+    if (!$('#rec').hidden) return; // finish or discard explicitly
+    App.minimizeApp();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && menuEl) { closeMenu(); return; } if (e.key === 'Escape' && !$('#settings').hidden && !document.querySelector('dialog.sheet[open]') && !menuEl) closeSettings(); });
+
+  const net = () => { const was = offline; offline = navigator.onLine === false; render(); if (was && !offline) retryJobs(); };
+  window.addEventListener('online', net);
+  window.addEventListener('offline', net);
 
   App.addListener('appStateChange', ({ isActive }) => {
     appActive = isActive;
     if (!isActive && session?.live) pauseCapture(); // screen off / call / app switch: pause, never send half a note
-    if (isActive) { refreshCalendar().then(() => { render(); reschedule(); syncCalendar(); }); retryJobs(); }
+    if (isActive) {
+      refreshNotifPerm().then(render);
+      refreshCalendar().then(() => { render(); reschedule(); syncCalendar(); });
+      retryJobs();
+    }
   });
 }
 
@@ -1298,10 +1652,12 @@ function bind() {
   await loadJobs();
   await loadBackupState();
   bind();
+  const firstRun = !settings.key.trim() && !items.length && !settings.onboarded;
+  await setupNotifications(!firstRun);
   render();
+  if (firstRun) openOnboarding();
   if (await loadDraft()) showPaused('You have an unfinished recording from earlier. Nothing has been sent. Carry on where you stopped, or finish now.');
   retryJobs();
-  await setupNotifications();
   await refreshCalendar();
   render();
   await reschedule();

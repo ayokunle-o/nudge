@@ -4,7 +4,7 @@
   "webDir": "www",
   "plugins": {
     "CapacitorHttp": { "enabled": true },
-    "LocalNotifications": { "smallIcon": "ic_stat_nudge", "iconColor": "#C8502A" }
+    "LocalNotifications": { "smallIcon": "ic_stat_nudge", "iconColor": "#D99A00" }
   },
-  "android": { "backgroundColor": "#F5F1EA" }
+  "android": { "backgroundColor": "#F5F2EB" }
 }

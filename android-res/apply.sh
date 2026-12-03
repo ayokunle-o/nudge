@@ -1,9 +1,18 @@
 #!/usr/bin/env bash
-# Applies Nudge's icons and microphone permission to the generated Android project.
+# Applies Nudge's icons, launch screen, permissions and signing to the generated Android project.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 app="$here/../android/app/src/main"
+# Capacitor's template ships PNG splash images; Nudge's splash is a drawable (res/drawable/splash.xml), so remove them first.
+find "$app/res" -name 'splash.png' -delete
 cp -r "$here/res/." "$app/res/"
+
+# Android 12+ launch screen: paper background with the Nudge mark (ink by day, paper by night).
+styles="$app/res/values/styles.xml"
+if ! grep -q windowSplashScreenBackground "$styles"; then
+  sed -i 's#<item name="android:background">@drawable/splash</item>#<item name="android:background">@drawable/splash</item>\n        <item name="windowSplashScreenBackground">@color/nudge_paper</item>\n        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_nudge_splash</item>\n        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>#' "$styles"
+fi
+grep -n "Splash" "$styles"
 manifest="$app/AndroidManifest.xml"
 if ! grep -q RECORD_AUDIO "$manifest"; then
   sed -i 's#</manifest>#    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>#' "$manifest"

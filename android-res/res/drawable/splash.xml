@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launch screen before Android 12: paper with the mark in the middle. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+  <item android:drawable="@color/nudge_paper"/>
+  <item android:width="144dp" android:height="144dp" android:gravity="center" android:drawable="@drawable/ic_nudge_splash"/>
+</layer-list>
