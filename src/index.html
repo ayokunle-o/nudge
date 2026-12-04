@@ -10,6 +10,7 @@
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="preload" href="fonts/nunito-latin.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="styles.css" />
+<script>/* Apply the chosen appearance before the first paint. */ try { var th = localStorage.getItem('nudge-theme'); if (th === 'light' || th === 'dark') document.documentElement.dataset.theme = th; } catch (e) {}</script>
 </head>
 <body>
 
@@ -38,6 +39,7 @@
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 16l-5-5-8 8"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M10 5H5.5v13.5H19V14M14 4.5h5.5V10M19.5 4.5L11 13"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6.5 9.5L12 15l5.5-5.5"/></symbol>
   <symbol id="i-retry" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.5V8h-3.5"/></symbol>
 </svg>
 
@@ -153,8 +155,7 @@
           <div class="input-row"><input class="input" type="password" id="set-key" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><button class="btn btn-secondary" id="key-show" aria-label="Show key" style="height:auto">Show</button></div>
           <span class="hint" id="key-hint">Free from Google AI Studio. It stays on this phone and only goes to Google.</span>
         </label>
-        <div class="btn-row"><a class="btn btn-secondary sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-out"/></svg>Get a key</a><button class="btn btn-ghost sm" id="key-test">Check key</button></div>
-        <label class="field"><span>Model</span><input class="input" type="text" id="set-model" autocomplete="off" spellcheck="false" /><span class="hint">Leave as is unless a model stops working.</span></label>
+        <div class="btn-row"><a class="btn btn-secondary sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-out"/></svg>Get a key</a></div>
       </div>
     </div>
 
@@ -169,6 +170,17 @@
         </div>
         <div class="row"><div class="row-text"><p class="t-title">Notifications</p><p class="t-small" id="notif-text">Checking…</p></div><span class="state" id="notif-state"></span></div>
         <div class="btn-row"><button class="btn btn-secondary sm" id="set-notif">Allow notifications</button><button class="btn btn-secondary sm" id="set-exact">Allow on-time alerts</button><button class="btn btn-ghost sm" id="set-test">Send a test</button></div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Appearance</h2>
+      <div class="panel">
+        <div class="segmented" role="radiogroup" aria-label="Appearance">
+          <label><input type="radio" name="theme" value="system" /><span>Match phone</span></label>
+          <label><input type="radio" name="theme" value="light" /><span>Light</span></label>
+          <label><input type="radio" name="theme" value="dark" /><span>Dark</span></label>
+        </div>
       </div>
     </div>
 
@@ -219,7 +231,7 @@
       <p class="lede">Nudge uses Google's Gemini to understand what you say. The key is free and yours: it stays on this phone and only goes to Google.</p>
       <label class="field" id="ob-key-field"><span>API key</span><input class="input" type="password" id="ob-key" autocomplete="off" spellcheck="false" placeholder="Paste your key" /><span class="hint" id="ob-key-hint">Open AI Studio, tap Create API key, copy it, come back and paste.</span></label>
       <div class="btn-row" style="margin-top:12px"><a class="btn btn-secondary sm" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener"><svg class="i sm"><use href="#i-out"/></svg>Open AI Studio</a></div>
-      <div class="step-foot"><button class="btn btn-primary full" id="ob-key-save">Check and continue</button></div>
+      <div class="step-foot"><button class="btn btn-primary full" id="ob-key-save">Continue</button></div>
     </div>
 
     <div class="step" data-step="2" hidden>

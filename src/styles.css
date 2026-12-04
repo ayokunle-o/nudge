@@ -79,8 +79,9 @@
   color-scheme: light;
 }
 
+/* Dark: follows the phone unless the user picks Light or Dark in Settings (data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #12110e;
     --surface: #1b1a16;
     --raised: #24221d;
@@ -106,6 +107,31 @@
     color-scheme: dark;
   }
 }
+:root[data-theme="dark"] {
+  --bg: #12110e;
+  --surface: #1b1a16;
+  --raised: #24221d;
+  --sunken: #0c0b09;
+  --hover: rgba(243, 239, 230, .05);
+  --press: rgba(243, 239, 230, .09);
+  --scrim: rgba(0, 0, 0, .6);
+  --text: #f3efe6;
+  --text-2: #b8b2a6;
+  --text-3: #959084;
+  --line: rgba(243, 239, 230, .09);
+  --line-strong: rgba(243, 239, 230, .16);
+  --accent-soft: rgba(255, 200, 58, .14);
+  --accent-text: #ffc83a;
+  --follow: #7cc4ae;  --follow-soft: rgba(124, 196, 174, .12);
+  --todo: #9fb4ec;    --todo-soft: rgba(159, 180, 236, .12);
+  --keep: #d3aadf;    --keep-soft: rgba(211, 170, 223, .12);
+  --danger: #f2877f;  --danger-soft: rgba(242, 135, 127, .12);
+  --ok: #7cc4ae;
+  --shadow-card: none;
+  --shadow-float: 0 20px 60px -10px rgba(0, 0, 0, .7);
+  --shadow-mic: 0 10px 30px -8px rgba(255, 200, 58, .35);
+  color-scheme: dark;
+  }
 
 /* ---------- Type scale (fixed) ---------- */
 .t-display { font: 800 34px/38px var(--font); letter-spacing: -.025em; }
@@ -266,6 +292,19 @@ input[type="time"].input, input[type="date"].input, input[type="datetime-local"]
 .group-head .count { font: 500 13px/16px var(--font); color: var(--text-3); font-variant-numeric: tabular-nums; }
 .group-head .btn { margin-right: -10px; }
 
+/* History: ticked-off notes, folded away at the bottom */
+.disclosure {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 0 14px 0 16px; margin-bottom: 8px;
+  border-radius: var(--r-lg); border: 1px solid var(--line); background: transparent; text-align: left;
+  font: 700 15px/20px var(--font); color: var(--text);
+}
+.disclosure:active { background: var(--press); }
+.disclosure .count { margin-left: auto; font: 600 14px/20px var(--font); color: var(--text-3); font-variant-numeric: tabular-nums; }
+.disclosure svg.i { color: var(--text-2); transition: transform var(--base) var(--ease); }
+.disclosure[aria-expanded="true"] svg.i { transform: rotate(180deg); }
+.history-hint { margin: 2px 4px 10px; font: 400 14px/20px var(--font); color: var(--text-2); }
+.history .btn-ghost { margin: 2px 0 0 -6px; color: var(--text-2); }
+
 /* Menu: a small list of actions anchored to a button. */
 .menu {
   position: fixed; z-index: 60; min-width: 220px; padding: 6px; border-radius: var(--r-md);
@@ -320,7 +359,9 @@ dialog.sheet.closing::backdrop { animation: fade-out var(--base) var(--ease) for
 .toast.leaving { animation: toast-out var(--fast) var(--ease) forwards; }
 .toast .btn { height: 40px; color: var(--accent); background: transparent; padding: 0 14px; }
 .toast .btn:active { background: rgba(255, 255, 255, .1); }
-@media (prefers-color-scheme: dark) { .toast .btn { color: #7a5300; } .toast .btn:active { background: rgba(0, 0, 0, .08); } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .toast .btn { color: #7a5300; } :root:not([data-theme="light"]) .toast .btn:active { background: rgba(0, 0, 0, .08); } }
+:root[data-theme="dark"] .toast .btn { color: #7a5300; }
+:root[data-theme="dark"] .toast .btn:active { background: rgba(0, 0, 0, .08); }
 @keyframes toast-in { from { opacity: 0; transform: translateY(10px); } }
 @keyframes toast-out { to { opacity: 0; transform: translateY(6px); } }
 
@@ -351,7 +392,8 @@ dialog.sheet.closing::backdrop { animation: fade-out var(--base) var(--ease) for
 .hero .eyebrow { font: 500 14px/20px var(--font); color: var(--text-2); margin-bottom: 6px; }
 .hero h1 { max-width: 19ch; }
 .hero h1 mark { background: linear-gradient(transparent 58%, var(--accent) 58%, var(--accent) 92%, transparent 92%); color: inherit; padding: 0 2px; margin: 0 -2px; }
-@media (prefers-color-scheme: dark) { .hero h1 mark { background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 0 6px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; } }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .hero h1 mark { background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 0 6px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; } }
+:root[data-theme="dark"] .hero h1 mark { background: var(--accent); color: var(--on-accent); border-radius: 8px; padding: 0 6px; margin: 0 -2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .hero .next { margin-top: 10px; font: 400 15px/22px var(--font); color: var(--text-2); display: flex; align-items: center; gap: 8px; }
 .hero .next svg.i { width: 18px; height: 18px; color: var(--text-3); }
 
@@ -456,6 +498,7 @@ dialog.sheet.closing::backdrop { animation: fade-out var(--base) var(--ease) for
 .section > h2 { font: 750 13px/16px var(--font); letter-spacing: .02em; color: var(--text-2); margin: 0 4px 10px; }
 .panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .panel p.t-small { color: var(--text-2); }
+.panel p.t-small b { color: var(--text); font-weight: 700; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
 .row-text { min-width: 0; }
 .row-text .t-small { color: var(--text-2); }
@@ -495,6 +538,14 @@ dialog.sheet.closing::backdrop { animation: fade-out var(--base) var(--ease) for
 .step-foot { margin-top: auto; padding-top: 28px; display: flex; flex-direction: column; gap: 6px; }
 .step .field { margin-top: 26px; }
 .fine { font: 400 13px/18px var(--font); color: var(--text-3); margin-top: 14px; }
+
+/* Segmented control: one choice from a few (appearance). */
+.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; padding: 4px; border-radius: var(--r-pill); background: var(--sunken); }
+.segmented label { position: relative; }
+.segmented input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.segmented span { display: flex; align-items: center; justify-content: center; height: 40px; border-radius: var(--r-pill); font: 700 14px/1 var(--font); color: var(--text-2); transition: background var(--fast) var(--ease), color var(--fast) var(--ease); }
+.segmented input:checked + span { background: var(--raised); color: var(--text); box-shadow: 0 1px 2px rgba(0, 0, 0, .12); }
+.segmented input:focus-visible + span { outline: 2px solid var(--text); outline-offset: 2px; }
 
 /* Calendar picker */
 .cal-pick h3 { font: 600 13px/16px var(--font); color: var(--text-2); margin-bottom: 2px; }

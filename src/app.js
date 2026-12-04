@@ -11,7 +11,7 @@ const isNative = Capacitor.isNativePlatform();
 const $ = (s) => document.querySelector(s);
 
 /* ---------------- State ---------------- */
-const DEFAULTS = { key: '', times: ['08:00', '13:00', '20:30'], model: 'gemini-flash-latest' };
+const DEFAULTS = { key: '', times: ['08:00', '13:00', '20:30'], theme: 'system' };
 let settings = { ...DEFAULTS };
 let items = [];
 let lastDeleted = null;
@@ -138,16 +138,23 @@ function withTimeout(promise, ms, msg) {
     .finally(() => clearTimeout(t));
 }
 
+const MODELS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+let workingModel = MODELS[0];
+
 async function understand(parts, ms = 120000) {
   if (!settings.key.trim()) throw new Error('Add your Gemini API key in Settings first.');
   const once = (model) => withTimeout(callGemini(parts, model), ms, 'Gemini took too long to answer. Check your connection and try again.');
-  try {
-    return await once(settings.model || DEFAULTS.model);
-  } catch (e) {
-    // If the chosen model name is gone, fall back once to a known one.
-    if (e.status === 404 && settings.model !== 'gemini-2.5-flash') return await once('gemini-2.5-flash');
-    throw e;
+  // The model is picked automatically: Google's current Flash model, falling back if a name is retired.
+  for (const model of [workingModel, ...MODELS.filter((m) => m !== workingModel)]) {
+    try {
+      const r = await once(model);
+      workingModel = model;
+      return r;
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
   }
+  throw new Error("Gemini's models have changed. Update Nudge to the latest version.");
 }
 
 const KINDS = ['follow-up', 'to-do', 'keep in mind'];
@@ -676,7 +683,10 @@ function render() {
       }
     }
     if (done.length) {
-      html += `<section class="group" aria-label="Done"><div class="group-head"><button class="btn btn-ghost sm" data-act="toggle-done" aria-expanded="${doneOpen}" style="margin-left:-14px">Done · ${done.length}</button>${doneOpen ? `<button class="btn btn-ghost sm" data-act="clear-done">Clear all</button>` : ''}</div>${doneOpen ? done.slice(0, 30).map(cardHtml).join('') : ''}</section>`;
+      html += `<section class="group history" aria-label="History">
+        <button class="disclosure" data-act="toggle-done" aria-expanded="${doneOpen}" aria-controls="history-list"><span>History</span><span class="count">${done.length}</span>${icon('chevron', 'sm')}</button>
+        ${doneOpen ? `<div id="history-list"><p class="history-hint">Notes you've ticked off. Tap the circle to put one back on your list.</p>${done.slice(0, 50).map(cardHtml).join('')}<button class="btn btn-ghost sm" data-act="clear-done">Clear history</button></div>` : ''}
+      </section>`;
     }
   }
   $('#list').innerHTML = html;
@@ -817,9 +827,10 @@ function renderCalendarStatus() {
   const st = $('#cal-state');
   st.className = `state ${on ? 'ok' : 'off'}`;
   st.textContent = on ? 'On' : 'Off';
-  el.textContent = on
-    ? `Notes with a set time go on this calendar. Events from ${c.read?.length ? `${c.read.length} calendar${c.read.length === 1 ? '' : 's'}` : 'all calendars'} show in Nudge and in your morning check-in. Event titles and times are sent to Gemini with your notes so "after my 2pm call" makes sense.`
-    : "Uses the calendar on this phone, which syncs with Google Calendar. Interviews and calls you mention go on it, and today's events show in Nudge.";
+  const n = c.read?.length;
+  el.innerHTML = on
+    ? `<b>Reads</b> events from ${n ? `${n} calendar${n === 1 ? '' : 's'}` : 'all calendars'}: they show in Nudge and your morning check-in, and Gemini sees them, so "after my 2pm call" works and nothing already on your calendar gets added twice.<br><b>Writes</b> anything you mention with a set time to ${esc(where)}.`
+    : "Reads and writes the calendar on this phone, which syncs with Google Calendar. Your events show in Nudge, and calls or interviews you mention are added, unless they're already there.";
   $('#cal-connect').hidden = on;
   $('#cal-disconnect').hidden = !on;
   $('#cal-change').hidden = !on;
@@ -868,6 +879,15 @@ function calendarHtml() {
     <div class="agenda">${today.map((e) => `<div class="agenda-row${!e.allDay && e.start <= now ? ' now' : ''}"><span class="agenda-time">${evTime(e)}</span><span class="agenda-title">${esc(e.title)}${e.location ? `<span class="agenda-loc">${esc(e.location)}</span>` : ''}</span></div>`).join('')}</div></section>`;
 }
 
+// An existing calendar event that is the same thing as this note: starts within an hour and shares a real word.
+const WORDS = (t) => new Set(String(t).toLowerCase().match(/[a-z\u00c0-\u024f]{4,}/g) || []);
+const STOP = new Set(['with', 'about', 'after', 'before', 'call', 'from', 'meet', 'meeting', 'remind', 'ask', 'check', 'tomorrow', 'today', 'this', 'that', 'have', 'need']);
+function sameEvent(item, start) {
+  const mine = [...WORDS(`${item.text} ${item.person || ''} ${item.context || ''}`)].filter((w) => !STOP.has(w));
+  if (!mine.length) return null;
+  return calEvents.find((e) => !e.allDay && Math.abs(e.start - start) <= 60 * 60e3 && mine.some((w) => WORDS(e.title).has(w))) || null;
+}
+
 // Puts timed items on the calendar and keeps them in step with Nudge.
 async function syncCalendar() {
   if (!calOn() || calSyncing) return;
@@ -882,6 +902,10 @@ async function syncCalendar() {
       if (!want) continue;
       alive.add(i.id);
       const start = new Date(when).getTime();
+      // Already on the calendar (he added it himself, or it came from an invite)? Link to it instead of adding a copy.
+      const twin = !i.calEventId && sameEvent(i, start);
+      if (twin) { i.calTwin = twin.id; continue; }
+      i.calTwin = null;
       const sig = `${i.text}|${start}|${i.context || ''}`;
       const opts = {
         title: i.text, startDate: start, endDate: start + 30 * 60e3,
@@ -943,7 +967,7 @@ async function writeBackup() {
   if (!items.length && !backupState.at) return; // nothing worth saving yet
   const payload = JSON.stringify({
     app: 'nudge', version: 1, exportedAt: new Date().toISOString(),
-    items, settings: { times: settings.times, model: settings.model },
+    items, settings: { times: settings.times },
   }, null, 1);
   const saved = (await Preferences.get({ key: 'backupFile' })).value;
   const names = [saved || 'Nudge-backup.json', `Nudge-backup-${Date.now().toString(36)}.json`];
@@ -1116,7 +1140,7 @@ async function importScreenshots(files) {
 
 async function saveCopyNow() {
   // Hands a copy to Android's own "save file" flow, so it can go to Downloads, Drive, WhatsApp, etc.
-  const blob = new Blob([JSON.stringify({ app: 'nudge', version: 1, exportedAt: new Date().toISOString(), items, settings: { times: settings.times, model: settings.model } }, null, 1)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'nudge', version: 1, exportedAt: new Date().toISOString(), items, settings: { times: settings.times } }, null, 1)], { type: 'application/json' });
   const name = `Nudge-backup-${todayStr()}.json`;
   try {
     const file = new File([blob], name, { type: 'application/json' });
@@ -1299,12 +1323,10 @@ function closeSheets() { document.querySelectorAll('dialog.sheet[open]').forEach
 /* ---------------- Gemini key check ---------------- */
 async function checkKey(key) {
   if (!key) return { ok: false, msg: 'Paste your key first.' };
-  if (!/^[\w-]{20,}$/.test(key)) return { ok: false, msg: "That doesn't look like a Gemini key. It usually starts with AIza." };
   try {
     const res = await withTimeout(fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', { headers: { 'x-goog-api-key': key } }), 15000, 'timeout');
-    if (res.ok) return { ok: true };
-    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, msg: 'Google refused this key. Copy it again from AI Studio.' };
-    if (res.status === 429) return { ok: true, msg: 'Key works, but it is over its limit right now.' };
+    if (res.ok || res.status === 429) return { ok: true };
+    if (res.status === 400 || res.status === 401 || res.status === 403) return { ok: false, msg: "Google didn't accept this key. Copy it again from AI Studio; part of it may be missing." };
     return { ok: false, unsure: true, msg: `Google answered with an error (${res.status}). Try again in a minute.` };
   } catch {
     return { ok: false, unsure: true, msg: "Couldn't reach Google to check it. Your connection may be off." };
@@ -1342,19 +1364,50 @@ async function renderNotifStatus() {
   }
 }
 
+/* ---------------- Appearance ---------------- */
+// 'system' follows the phone; 'light' or 'dark' fix it. Also kept in localStorage so the page paints right from the start.
+function applyTheme(theme = settings.theme || 'system') {
+  const root = document.documentElement;
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme; else delete root.dataset.theme;
+  try { localStorage.setItem('nudge-theme', theme); } catch {}
+  const dark = theme === 'dark' || (theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => { m.setAttribute('content', dark ? '#12110e' : '#f5f2eb'); m.removeAttribute('media'); });
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => applyTheme());
+
 /* ---------------- Settings page ---------------- */
+const KEY_HINT = 'Free from Google AI Studio. It stays on this phone and only goes to Google.';
+let keyTimer;
+let keyRun = 0;
+async function verifySettingsKey() {
+  const input = $('#set-key');
+  const key = input.value.replace(/\s+/g, '');
+  if (input.value !== key) input.value = key;
+  const run = ++keyRun;
+  if (!key) { setFieldState($('#key-field'), $('#key-hint'), null, '', KEY_HINT); if (await saveSettingsForm()) toast('Key removed'); return; }
+  if (key === settings.key && $('#key-hint').dataset.state === 'ok') return;
+  setFieldState($('#key-field'), $('#key-hint'), null, 'Checking with Google…');
+  const r = await checkKey(key);
+  if (run !== keyRun) return;
+  $('#key-hint').dataset.state = r.ok ? 'ok' : (r.unsure ? 'unsure' : 'bad');
+  if (r.ok) { setFieldState($('#key-field'), $('#key-hint'), 'ok', 'Key works. Saved on this phone.'); await saveSettingsForm(); }
+  else if (r.unsure) { setFieldState($('#key-field'), $('#key-hint'), null, `Saved. ${r.msg}`); await saveSettingsForm(); }
+  else setFieldState($('#key-field'), $('#key-hint'), 'bad', r.msg);
+}
+
 let settingsFrom = null;
 function openSettings(focusKey = false) {
   closeSheets(); closeMenu(); hideToast();
   settingsFrom = document.activeElement;
   $('#set-key').value = settings.key;
   $('#set-key').type = 'password'; $('#key-show').textContent = 'Show';
-  setFieldState($('#key-field'), $('#key-hint'), null, '', 'Free from Google AI Studio. It stays on this phone and only goes to Google.');
+  $('#key-hint').dataset.state = settings.key ? 'ok' : '';
+  setFieldState($('#key-field'), $('#key-hint'), null, '', KEY_HINT);
   settings.times.forEach((t, n) => ($(`#set-t${n}`).value = t));
-  $('#set-model').value = settings.model;
   renderBackupStatus();
   renderCalendarStatus();
   renderNotifStatus();
+  document.querySelectorAll('input[name="theme"]').forEach((r) => (r.checked = r.value === (settings.theme || 'system')));
   const pg = $('#settings');
   pg.classList.remove('closing');
   pg.hidden = false;
@@ -1363,11 +1416,12 @@ function openSettings(focusKey = false) {
 }
 
 async function saveSettingsForm() {
-  const before = JSON.stringify([settings.key, settings.times, settings.model]);
-  settings.key = $('#set-key').value.trim();
+  const before = JSON.stringify([settings.key, settings.times]);
+  const key = $('#set-key').value.replace(/\s+/g, '');
+  // A key Google refused is never saved over a working one.
+  if ($('#key-hint').dataset.state !== 'bad') settings.key = key;
   settings.times = [0, 1, 2].map((n) => $(`#set-t${n}`).value || DEFAULTS.times[n]);
-  settings.model = $('#set-model').value.trim() || DEFAULTS.model;
-  if (JSON.stringify([settings.key, settings.times, settings.model]) === before) return false;
+  if (JSON.stringify([settings.key, settings.times]) === before) return false;
   await saveSettings();
   render(); reschedule();
   return true;
@@ -1506,7 +1560,7 @@ function bind() {
       const removed = items.filter((i) => i.done);
       items = items.filter((i) => !i.done);
       await commit();
-      toast(`Cleared ${removed.length} done`, 'Undo', async () => { items = [...items, ...removed]; await commit(); });
+      toast(`Cleared ${removed.length} from History`, 'Undo', async () => { items = [...items, ...removed]; await commit(); });
       return;
     }
     const card = btn.closest('.card');
@@ -1517,11 +1571,10 @@ function bind() {
       it.done = !it.done; it.doneAt = it.done ? new Date().toISOString() : null;
       card.classList.toggle('done', it.done);
       btn.setAttribute('aria-checked', String(it.done));
-      if (it.done) {
-        card.classList.add('leaving');
-        await new Promise((r) => setTimeout(r, 240));
-        toast('Done', 'Undo', async () => { it.done = false; it.doneAt = null; await commit(); });
-      }
+      card.classList.add('leaving');
+      await new Promise((r) => setTimeout(r, 240));
+      if (it.done) toast('Moved to History', 'Undo', async () => { it.done = false; it.doneAt = null; await commit(); });
+      else toast('Back on your list', 'Undo', async () => { it.done = true; it.doneAt = new Date().toISOString(); await commit(); });
       await commit();
     } else if (btn.dataset.act === 'edit') openItem(id);
     else if (btn.dataset.act === 'menu') {
@@ -1554,23 +1607,20 @@ function bind() {
   $('#item-delete').onclick = async () => { closeSheets(); await deleteItem(editingId); };
 
   // Settings: changes save as you go, and again when you leave the page.
-  ['#set-t0', '#set-t1', '#set-t2', '#set-model'].forEach((s) => $(s).addEventListener('change', async () => { if (await saveSettingsForm()) { renderNotifStatus(); toast('Saved'); } }));
-  $('#set-key').addEventListener('change', async () => { if (await saveSettingsForm()) toast(settings.key ? 'Key saved' : 'Key removed'); });
+  ['#set-t0', '#set-t1', '#set-t2'].forEach((s) => $(s).addEventListener('change', async () => { if (await saveSettingsForm()) { renderNotifStatus(); toast('Saved'); } }));
+  // A pasted key is saved and confirmed with Google straight away; only a refusal needs the user's attention.
+  $('#set-key').addEventListener('input', () => { clearTimeout(keyTimer); keyTimer = setTimeout(verifySettingsKey, 700); });
+  $('#set-key').addEventListener('change', () => { clearTimeout(keyTimer); verifySettingsKey(); });
   $('#key-show').onclick = () => {
     const k = $('#set-key'); const show = k.type === 'password';
     k.type = show ? 'text' : 'password';
     $('#key-show').textContent = show ? 'Hide' : 'Show';
     $('#key-show').setAttribute('aria-label', show ? 'Hide key' : 'Show key');
   };
-  $('#key-test').onclick = async () => {
-    const b = $('#key-test');
-    b.disabled = true; b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Checking';
-    const r = await checkKey($('#set-key').value.trim());
-    b.disabled = false; b.textContent = 'Check key';
-    setFieldState($('#key-field'), $('#key-hint'), r.ok ? 'ok' : 'bad', r.ok ? (r.msg || 'This key works.') : r.msg);
-    if (r.ok) await saveSettingsForm();
-  };
   $('#set-notif').onclick = async () => { await setupNotifications(true); await renderNotifStatus(); render(); reschedule(); };
+  document.querySelectorAll('input[name="theme"]').forEach((r) => r.addEventListener('change', async () => {
+    settings.theme = r.value; applyTheme(); await saveSettings();
+  }));
   $('#cal-connect').onclick = connectCalendar;
   $('#cal-disconnect').onclick = disconnectCalendar;
   $('#cal-change').onclick = openCalendarPicker;
@@ -1611,10 +1661,10 @@ function bind() {
   $('#ob-key').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#ob-key-save').click(); });
   $('#ob-key-save').onclick = async () => {
     const b = $('#ob-key-save');
-    const key = $('#ob-key').value.trim();
-    b.disabled = true; b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Checking your key';
+    const key = $('#ob-key').value.replace(/\s+/g, '');
+    b.disabled = true; b.innerHTML = '<span class="spinner" aria-hidden="true"></span>Connecting';
     const r = await checkKey(key);
-    b.disabled = false; b.textContent = 'Check and continue';
+    b.disabled = false; b.textContent = 'Continue';
     if (!r.ok && !r.unsure) { setFieldState($('#ob-key-field'), $('#ob-key-hint'), 'bad', r.msg); $('#ob-key').focus(); return; }
     settings.key = key; await saveSettings();
     if (r.unsure) toast(`${r.msg} Saved it anyway.`);
@@ -1651,6 +1701,7 @@ function bind() {
 
 (async function init() {
   await load();
+  applyTheme();
   await loadJobs();
   await loadBackupState();
   bind();
