@@ -2,7 +2,8 @@
   "name": "nudge",
   "version": "1.0.0",
   "scripts": {
-    "build": "rm -rf www && mkdir -p www && cp src/index.html src/styles.css www/ && esbuild src/app.js --bundle --format=iife --target=chrome90 --minify --outfile=www/app.js"
+    "build": "rm -rf www && mkdir -p www && cp -r src/index.html src/styles.css src/favicon.svg src/fonts www/ && esbuild src/app.js --bundle --format=iife --target=chrome90 --minify --outfile=www/app.js",
+    "preview": "rm -rf www-test && mkdir -p www-test && cp -r src/index.html src/styles.css src/favicon.svg src/fonts www-test/ && esbuild src/app.js --bundle --format=iife --target=chrome90 --alias:@ebarooni/capacitor-calendar=./test/mock-calendar.js --outfile=www-test/app.js"
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
@@ -16,8 +17,8 @@
     "@capacitor/preferences": "^8.0.1",
     "@ebarooni/capacitor-calendar": "^8.7.1"
   },
+  "private": true,
   "devDependencies": {
     "esbuild": "^0.28.2"
-  },
-  "private": true
+  }
 }
